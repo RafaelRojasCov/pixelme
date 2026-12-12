@@ -60,6 +60,8 @@ enum ShortcutCatalog {
                 Shortcut(action: "Switch between vertical and horizontal", keys: ["Tab"]),
                 Shortcut(action: "Place a guide (the loupe shows exactly where)", keys: ["Click"]),
                 Shortcut(action: "Move a guide (arrows on the pointer: it can move); it snaps to the nearest edge", keys: ["Drag it"]),
+                Shortcut(action: "With the guide tool on, only guides in the direction you're placing move; leave the tool to move any",
+                         keys: [k(KeyCode.g, "G")]),
             ]),
             ShortcutGroup(title: "Crosshair", items: [
                 Shortcut(action: "Lines across the whole screen that snap to nearby edges, with a loupe", keys: ["Hold ⇧"]),

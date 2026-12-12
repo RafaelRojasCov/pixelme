@@ -31,7 +31,7 @@ Then, from the user's notes on that run:
 - **Soft shadows.** Areas didn't snap to cards with wide soft shadows: the shadow differed from the page by more than the tolerance, and the background guess sat inside it. Snapping now counts only the object side of sharp edges. Reproduced with a synthetic card in `ObjectSnapperTests`.
 - **Tolerance keys** are physical positions: ´ and + on a Spanish keyboard. The Keyboard Shortcuts window shows them as typed.
 - **No trial, no licence** (user decision).
-- **Added:** loupe while placing or moving a guide and with the crosshair; movable guides with arrow pointers; magnetic ⇧ crosshair; C / S screenshots with measurements drawn on; arrow-key nudges. Awaiting hands-on (build 17).
+- **Added:** loupe while placing or moving a guide and with the crosshair; movable guides with arrow pointers; magnetic ⇧ crosshair; C / S screenshots with measurements drawn on; arrow-key nudges. The user confirmed all of it hands-on (build 17). Guide moving stays as built: with the guide tool on, only guides of the placing direction can be grabbed (user decision); the Shortcuts window says so.
 
 Opening time: 225 ms → about 150 ms (cached shareable content now 0 ms; capture ~60 ms; grey conversion ~85 ms in a debug build). Next: convert with vImage or capture straight to a luma plane, and ship release builds.
 
