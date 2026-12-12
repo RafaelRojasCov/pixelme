@@ -2,8 +2,9 @@
 /// the cursor → keys → close. Action names match the action catalogue in
 /// replica/architecture.md.
 ///
-/// Milestone 1 (vertical slice): activate, deactivate, measureDistance,
-/// copyMeasurement, cancel, tolerance ±.
+/// The rules live in `OverlayModel` (Core, tested); this class turns mouse and
+/// keys into model inputs, carries out the model's effects, and hands each
+/// display's view the part of the model it shows.
 
 #if os(macOS)
 import AppKit
@@ -23,7 +24,10 @@ final class OverlayCoordinator {
     private var monitor: Any?
     private var toastTimer: Timer?
     private var lastAnnouncement = Date.distantPast
-    private var current: DistanceResult?
+    /// Areas, guides and held lines survive closing the overlay; only Clear All removes them.
+    private(set) var model = OverlayModel()
+    /// Label contrast per item, read once from the frame the item was measured on.
+    private var labelLooks: [UUID: LabelAppearance] = [:]
 
     private let capture = DisplayCapture()
     private let watchdog: Watchdog
@@ -32,13 +36,13 @@ final class OverlayCoordinator {
     var onError: ((Error) -> Void)?
 
     var tolerance: Tolerance {
-        get { Tolerance(rawValue: UserDefaults.standard.integer(forKey: "app.pixelme.tolerance")) ?? .medium }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "app.pixelme.tolerance") }
+        get { Tolerance(rawValue: UserDefaults.standard.integer(forKey: PrefKey.tolerance)) ?? .medium }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: PrefKey.tolerance) }
     }
 
     init(watchdog: Watchdog) {
         self.watchdog = watchdog
-        if UserDefaults.standard.object(forKey: "app.pixelme.tolerance") == nil { tolerance = .medium }
+        if UserDefaults.standard.object(forKey: PrefKey.tolerance) == nil { tolerance = .medium }
     }
 
     // MARK: activate / deactivate
@@ -55,12 +59,12 @@ final class OverlayCoordinator {
         let started = Date()
         Task { @MainActor in
             do {
-                let shots = try await capture.captureAll(displays: displays)
+                let (shots, timing) = try await capture.captureAll(displays: displays)
                 guard gen == generation else { return }   // closed while capturing
                 isActivating = false
                 present(screens: screens, frames: shots)
-                DiagnosticsLog.write(String(format: "overlay ready in %.0f ms on %d display(s)",
-                                            Date().timeIntervalSince(started) * 1000, shots.count))
+                DiagnosticsLog.write(String(format: "overlay ready in %.0f ms on %d display(s): %@",
+                                            Date().timeIntervalSince(started) * 1000, shots.count, timing.description))
             } catch {
                 guard gen == generation else { return }
                 isActivating = false
@@ -74,17 +78,23 @@ final class OverlayCoordinator {
         for screen in screens {
             guard let frame = frames[screen.displayID] else { continue }
             let panel = OverlayPanel(screen: screen, display: frame.display)
+            panel.overlayView.showUnits = UserDefaults.standard.object(forKey: PrefKey.showUnits) as? Bool ?? true
             panel.orderFrontRegardless()
             panels[screen.displayID] = panel
         }
         isActive = true
         watchdog.arm()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .keyDown]) { [weak self] event in
+        model.tolerance = tolerance
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [
+            .mouseMoved, .keyDown,
+            .leftMouseDown, .leftMouseDragged, .leftMouseUp,
+            .rightMouseDown, .rightMouseDragged, .rightMouseUp,
+        ]) { [weak self] event in
             guard let self else { return event }
             return self.handle(event)
         }
         NSCursor.crosshair.push()
-        update()
+        send(.move(mouseLocation()))
     }
 
     func deactivate() {
@@ -100,41 +110,96 @@ final class OverlayCoordinator {
         for panel in panels.values { panel.orderOut(nil) }
         panels = [:]
         frames = [:]     // a 5K frame is ~15 MB of luma; don't keep it
-        current = nil
+        model.drag = nil
+        model.selection = nil
+        model.mode = .measure
+        model.distance = nil
+        model.guidePreview = nil
     }
+
+    /// Menu "Clear All" works whether or not the overlay is up.
+    func clearAll() {
+        let effects = model.apply(.clearAll, pixels: lookup)
+        labelLooks = [:]
+        if isActive { perform(effects); render() }
+    }
+
+    var hasMeasurements: Bool { !model.isEmpty }
 
     // MARK: events
 
     private func handle(_ event: NSEvent) -> NSEvent? {
+        let p = mouseLocation()
+        let raw = event.modifierFlags.contains(.command)
         switch event.type {
-        case .mouseMoved, .leftMouseDragged:
-            update()
-            return nil
+        case .mouseMoved:
+            send(.move(p))
+        case .leftMouseDown:
+            send(.press(p, raw: raw))
+        case .rightMouseDown:
+            send(.press(p, raw: true))
+        case .leftMouseDragged:
+            send(.drag(p, raw: raw))
+        case .rightMouseDragged:
+            send(.drag(p, raw: true))
+        case .leftMouseUp:
+            send(.release(p, raw: raw))
+        case .rightMouseUp:
+            send(.release(p, raw: true))
         case .keyDown:
-            return handleKey(event)
+            if let input = input(for: event) { send(input) }
+            // every other key is swallowed: typing must not leak into other apps
         default:
             return event
-        }
-    }
-
-    private func handleKey(_ event: NSEvent) -> NSEvent? {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        switch (event.keyCode, flags) {
-        case (53, _):                                   // Esc: cancel → close (layering grows in M2)
-            deactivate()
-        case (8, .command):                             // ⌘C
-            copyMeasurement()
-        case (33, []):                                  // [
-            changeTolerance(tolerance.lowered)
-        case (30, []):                                  // ]
-            changeTolerance(tolerance.raised)
-        default:
-            break                                       // swallow: typing must not leak into other apps
         }
         return nil
     }
 
-    // MARK: measureDistance
+    /// Keys from the action catalogue (replica/architecture.md), by key code so
+    /// they work on any keyboard layout's physical positions.
+    private func input(for event: NSEvent) -> OverlayInput? {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        switch (event.keyCode, flags) {
+        case (53, _): return .escape                    // Esc
+        case (8, .command): return .copy                // ⌘C
+        case (51, .command): return .clearAll           // ⌘⌫
+        case (51, []), (117, []): return .delete        // ⌫, ⌦
+        case (4, []): return .holdHorizontal            // H
+        case (9, []): return .holdVertical              // V
+        case (5, []): return .guideTool                 // G
+        case (48, []): return .toggleGuideAxis          // Tab
+        case (33, []): return .toleranceDown            // [
+        case (30, []): return .toleranceUp              // ]
+        default: return nil
+        }
+    }
+
+    private var lookup: PixelLookup {
+        { [frames] p in frames.values.first { $0.display.contains(p) } }
+    }
+
+    private func send(_ input: OverlayInput) {
+        let effects = model.apply(input, pixels: lookup)
+        perform(effects)
+        if isActive { render() }
+    }
+
+    private func perform(_ effects: [OverlayEffect]) {
+        for e in effects {
+            switch e {
+            case .close:
+                deactivate()
+            case .copy(let text):
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                announce("Copied \(text.replacingOccurrences(of: "×", with: "by"))", force: true)
+            case .toast(let text):
+                showToast(text)
+            case .toleranceChanged(let t):
+                tolerance = t
+            }
+        }
+    }
 
     private func mouseLocation() -> LogicalPoint {
         let m = NSEvent.mouseLocation
@@ -142,49 +207,87 @@ final class OverlayCoordinator {
         return ScreenSpace.topLeft(fromAppKit: LogicalPoint(x: m.x, y: m.y), primaryHeight: primaryHeight)
     }
 
-    private func update() {
-        let p = mouseLocation()
-        current = nil
+    // MARK: render: model → each display's view
+
+    private func render() {
+        let cursor = model.cursor
         for (id, panel) in panels {
-            guard let frame = frames[id], frame.display.contains(p),
-                  let result = EdgeScanner.distances(at: p, in: frame, tolerance: tolerance) else {
-                panel.overlayView.distance = nil
-                continue
+            guard let frame = frames[id] else { continue }
+            let view = panel.overlayView
+            let here = cursor.map(frame.display.contains) ?? false
+
+            // live distance
+            if here, let r = model.distance {
+                view.distance = .init(result: r, appearance: look(near: r.cursor, w: r.width, h: r.height, in: frame))
+                if !panel.isKeyWindow { panel.makeKey() }
+                announce(spoken(r))
+            } else {
+                view.distance = nil
             }
-            current = result
-            panel.overlayView.distance = .init(result: result, appearance: appearance(near: p, runs:
-                sizeRuns(width: result.width, height: result.height), in: frame))
-            if !panel.isKeyWindow { panel.makeKey() }
-            announce(spoken(result))
+            if here, !panel.isKeyWindow { panel.makeKey() }
+
+            var scene = OverlayView.Scene()
+            for a in model.areas where a.displayID == id {
+                let selected = model.selection == a.id
+                scene.areas.append(.init(rect: a.rect,
+                                         state: selected ? .selected : (a.snapped ? .snapped : .raw),
+                                         label: selected ? labelLook(a.id, for: a.rect, in: frame) : nil))
+            }
+            if here, let d = model.drag {
+                scene.areas.append(.init(rect: d.rect, state: .dragging,
+                                         label: look(below: d.rect, in: frame)))
+            }
+            for g in model.guides where g.displayID == id {
+                scene.guides.append(.init(axis: g.axis, position: g.position,
+                                          state: model.selection == g.id ? .selected : .placed, snapPoint: nil))
+            }
+            if here, let p = model.guidePreview, let c = cursor {
+                let snap = p.kind == .free ? nil
+                    : (p.axis == .vertical ? LogicalPoint(x: p.position, y: c.y) : LogicalPoint(x: c.x, y: p.position))
+                scene.guides.append(.init(axis: p.axis, position: p.position,
+                                          state: p.kind == .midpoint ? .midpoint : .placing, snapPoint: snap))
+            }
+            for axis in [GuideAxis.vertical, .horizontal] {
+                let cross = axis == .vertical ? frame.display.frame.minY + 60 : frame.display.frame.minX + 80
+                for gap in GuideSnapper.gaps(model.guides, axis: axis, displayID: id) {
+                    scene.gaps.append(.init(axis: axis, from: gap.from, to: gap.to, cross: cross, appearance: .dark))
+                }
+            }
+            for h in model.held where h.displayID == id {
+                let mid = LogicalPoint(x: (h.start.x + h.end.x) / 2, y: (h.start.y + h.end.y) / 2)
+                scene.held.append(.init(held: h, appearance: labelLooks[h.id] ?? remember(h.id, look(near: mid, w: h.length, h: 0, in: frame))))
+            }
+            if here, case .guide(let axis) = model.mode {
+                scene.chip = axis == .vertical ? "Vertical guide · Tab for horizontal" : "Horizontal guide · Tab for vertical"
+            }
+            view.scene = scene
         }
     }
 
-    /// Auto contrast: read the pixels where the label will sit.
-    private func appearance(near p: LogicalPoint, runs: [LabelRun], in frame: LumaBuffer) -> LabelAppearance {
-        let s = labelSize(runs: runs)
+    /// Auto contrast: read the pixels where a cursor label will sit.
+    private func look(near p: LogicalPoint, w: Double, h: Double, in frame: LumaBuffer) -> LabelAppearance {
+        let s = labelSize(runs: sizeRuns(width: w, height: h))
         let off = DesignTokens.Metrics.labelOffset
         let probe = LogicalRect(x: p.x + off, y: p.y + off, width: s.width, height: s.height)
         guard let lum = frame.averageLuminance(in: probe) else { return .dark }
         return AutoContrast.appearance(forBackgroundLuminance: lum)
     }
 
-    // MARK: copyMeasurement
-
-    private func copyMeasurement() {
-        guard let r = current else { return }
-        let text = "\(format(r.width)) × \(format(r.height))"
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        showToast("Copied \(text)")
-        announce("Copied \(spoken(r))", force: true)
+    /// Auto contrast for the label under an area box.
+    private func look(below r: LogicalRect, in frame: LumaBuffer) -> LabelAppearance {
+        let s = labelSize(runs: sizeRuns(width: r.size.width, height: r.size.height))
+        let probe = LogicalRect(x: r.midX - s.width / 2, y: r.maxY + 8, width: s.width, height: s.height)
+        guard let lum = frame.averageLuminance(in: probe) else { return .dark }
+        return AutoContrast.appearance(forBackgroundLuminance: lum)
     }
 
-    // MARK: tolerance
+    private func labelLook(_ id: UUID, for r: LogicalRect, in frame: LumaBuffer) -> LabelAppearance {
+        labelLooks[id] ?? remember(id, look(below: r, in: frame))
+    }
 
-    private func changeTolerance(_ t: Tolerance) {
-        tolerance = t
-        update()
-        showToast("Tolerance: \(t.name)")
+    private func remember(_ id: UUID, _ a: LabelAppearance) -> LabelAppearance {
+        labelLooks[id] = a
+        return a
     }
 
     // MARK: toast
@@ -209,7 +312,7 @@ final class OverlayCoordinator {
     // MARK: VoiceOver
 
     private func spoken(_ r: DistanceResult) -> String {
-        "Width \(format(r.width)) points, height \(format(r.height)) points"
+        "Width \(MeasureFormat.points(r.width)) points, height \(MeasureFormat.points(r.height)) points"
     }
 
     /// At most two announcements a second while the cursor moves.
@@ -224,14 +327,4 @@ final class OverlayCoordinator {
     }
 }
 
-extension Tolerance {
-    var name: String {
-        switch self {
-        case .zero: return "zero"
-        case .low: return "low"
-        case .medium: return "medium"
-        case .high: return "high"
-        }
-    }
-}
 #endif

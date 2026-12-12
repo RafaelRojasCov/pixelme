@@ -16,7 +16,7 @@ enum ScreenAccess {
     static func check() async -> Bool {
         let preflight = CGPreflightScreenCaptureAccess()
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            let content = try await ShareableContentCache.shared.refresh()   // also warms the cache for the first measure
             let ok = !content.displays.isEmpty
             DiagnosticsLog.write("screen access: preflight=\(preflight) screencapturekit=ok displays=\(content.displays.count)")
             return ok

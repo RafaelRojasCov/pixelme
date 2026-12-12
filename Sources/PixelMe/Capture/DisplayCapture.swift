@@ -2,8 +2,8 @@
 /// a `LumaBuffer` for the edge scanner. PixelMe's own windows are excluded, so
 /// the overlay never measures itself.
 ///
-/// Milestone 1 takes one still frame per display at activation (the "frozen"
-/// behaviour). Live `SCStream` updates arrive with the freeze toggle (milestone 3).
+/// One still frame per display at activation (the "frozen" behaviour). Live
+/// `SCStream` updates arrive with the freeze toggle (milestone 3).
 
 #if os(macOS)
 import AppKit
@@ -25,38 +25,91 @@ enum CaptureError: Error, CustomStringConvertible {
     }
 }
 
+/// What ScreenCaptureKit can see, fetched ahead of time: asking for it takes a
+/// large share of the time between the hotkey and the overlay appearing.
+actor ShareableContentCache {
+    static let shared = ShareableContentCache()
+    private var content: SCShareableContent?
+
+    func current(covering ids: [UInt32]) async throws -> SCShareableContent {
+        if let c = content, ids.allSatisfy({ id in c.displays.contains { $0.displayID == id } }) {
+            return c
+        }
+        return try await refresh()
+    }
+
+    @discardableResult
+    func refresh() async throws -> SCShareableContent {
+        let c = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        content = c
+        return c
+    }
+
+    func invalidate() { content = nil }
+}
+
 struct DisplayCapture {
 
-    /// One frame per connected display, keyed by `CGDirectDisplayID`.
-    func captureAll(displays: [DisplayInfo]) async throws -> [UInt32: LumaBuffer] {
+    struct Timing: CustomStringConvertible {
+        var content = 0.0, capture = 0.0, convert = 0.0
+        var description: String { String(format: "content %.0f ms, capture %.0f ms, convert %.0f ms", content, capture, convert) }
+    }
+
+    /// One frame per connected display, keyed by `CGDirectDisplayID`. Displays are captured in parallel.
+    func captureAll(displays: [DisplayInfo]) async throws -> (frames: [UInt32: LumaBuffer], timing: Timing) {
+        var timing = Timing()
+        var t = Date()
         // Don't trust CGPreflightScreenCaptureAccess (see ScreenAccess): ask ScreenCaptureKit,
         // and treat its refusal as "no permission".
         let content: SCShareableContent
         do {
-            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            content = try await ShareableContentCache.shared.current(covering: displays.map(\.id))
         } catch {
             throw CaptureError.noPermission
         }
+        timing.content = Date().timeIntervalSince(t) * 1000
         let me = content.applications.first { $0.processID == getpid() }
 
-        var out: [UInt32: LumaBuffer] = [:]
-        for info in displays {
-            guard let scDisplay = content.displays.first(where: { $0.displayID == info.id }) else { continue }
-            let filter = me.map { SCContentFilter(display: scDisplay, excludingApplications: [$0], exceptingWindows: []) }
-                ?? SCContentFilter(display: scDisplay, excludingWindows: [])
-            let config = SCStreamConfiguration()
-            config.width = Int((info.frame.size.width * info.scale).rounded())
-            config.height = Int((info.frame.size.height * info.scale).rounded())
-            config.showsCursor = false
-            config.captureResolution = .best
-            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-            guard let buffer = Self.luma(from: image, display: info) else {
-                throw CaptureError.conversionFailed(displayID: info.id)
+        t = Date()
+        let shots = try await withThrowingTaskGroup(of: (DisplayInfo, CGImage).self) { group in
+            for info in displays {
+                guard let scDisplay = content.displays.first(where: { $0.displayID == info.id }) else { continue }
+                let filter = me.map { SCContentFilter(display: scDisplay, excludingApplications: [$0], exceptingWindows: []) }
+                    ?? SCContentFilter(display: scDisplay, excludingWindows: [])
+                let config = SCStreamConfiguration()
+                config.width = Int((info.frame.size.width * info.scale).rounded())
+                config.height = Int((info.frame.size.height * info.scale).rounded())
+                config.showsCursor = false
+                config.captureResolution = .best
+                group.addTask {
+                    do {
+                        return (info, try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config))
+                    } catch let e as NSError where e.domain == SCStreamErrorDomain && e.code == SCStreamError.userDeclined.rawValue {
+                        throw CaptureError.noPermission
+                    }
+                }
             }
-            out[info.id] = buffer
+            var out: [(DisplayInfo, CGImage)] = []
+            for try await shot in group { out.append(shot) }
+            return out
         }
-        guard !out.isEmpty else { throw CaptureError.noDisplays }
-        return out
+        timing.capture = Date().timeIntervalSince(t) * 1000
+
+        t = Date()
+        let frames = try await withThrowingTaskGroup(of: LumaBuffer.self) { group in
+            for (info, image) in shots {
+                group.addTask {
+                    guard let b = Self.luma(from: image, display: info) else { throw CaptureError.conversionFailed(displayID: info.id) }
+                    return b
+                }
+            }
+            var out: [UInt32: LumaBuffer] = [:]
+            for try await b in group { out[b.display.id] = b }
+            return out
+        }
+        timing.convert = Date().timeIntervalSince(t) * 1000
+        guard !frames.isEmpty else { throw CaptureError.noDisplays }
+        return (frames, timing)
     }
 
     /// Draws the frame into an 8-bit grey bitmap. Row 0 of the bitmap is the top row.

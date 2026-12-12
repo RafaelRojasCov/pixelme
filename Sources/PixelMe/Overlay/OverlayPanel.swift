@@ -40,22 +40,58 @@ final class OverlayPanel: NSPanel {
 
 final class OverlayView: NSView {
 
-    struct Distance {
+    struct Distance: Equatable {
         var result: DistanceResult
         var appearance: LabelAppearance
     }
 
-    struct Toast {
+    struct Toast: Equatable {
         var text: String
         var at: LogicalPoint   // global
         var appearance: LabelAppearance
     }
 
+    struct AreaItem: Equatable {
+        var rect: LogicalRect
+        var state: AreaState
+        var label: LabelAppearance?   // nil: no label
+    }
+
+    struct GuideItem: Equatable {
+        var axis: GuideAxis
+        var position: Double
+        var state: GuideState
+        /// Where the guide snapped to something (global), for the snap dot.
+        var snapPoint: LogicalPoint?
+    }
+
+    struct GapItem: Equatable {
+        var axis: GuideAxis
+        var from: Double, to: Double
+        var cross: Double
+        var appearance: LabelAppearance
+    }
+
+    struct HeldItem: Equatable {
+        var held: HeldDistance
+        var appearance: LabelAppearance
+    }
+
+    /// What was measured on this display, plus the guide preview and the mode chip.
+    struct Scene: Equatable {
+        var areas: [AreaItem] = []
+        var guides: [GuideItem] = []
+        var gaps: [GapItem] = []
+        var held: [HeldItem] = []
+        var chip: String?
+    }
+
     let display: DisplayInfo
     var showUnits = true
 
-    var distance: Distance? { didSet { invalidate() } }
-    var toast: Toast? { didSet { invalidate() } }
+    var distance: Distance? { didSet { if distance != oldValue { invalidateLive() } } }
+    var toast: Toast? { didSet { if toast != oldValue { invalidateLive() } } }
+    var scene = Scene() { didSet { if scene != oldValue { invalidate(from: oldValue, to: scene) } } }
 
     private var lastDirty: [NSRect] = []
 
@@ -77,18 +113,28 @@ final class OverlayView: NSView {
         return CGPoint(x: l.x, y: l.y)
     }
 
-    private func labelRuns(_ r: DistanceResult) -> [LabelRun] {
-        sizeRuns(width: r.width, height: r.height, units: showUnits)
+    private func local(_ r: LogicalRect) -> CGRect {
+        let o = local(r.origin)
+        return CGRect(x: o.x, y: o.y, width: r.size.width, height: r.size.height)
     }
 
-    /// Only redraw the strips and labels that changed, not the whole 5K panel.
-    private func invalidate() {
+    private func localPosition(_ axis: GuideAxis, _ v: Double) -> Double {
+        axis == .vertical ? v - display.frame.minX : v - display.frame.minY
+    }
+
+    private func labelRuns(_ w: Double, _ h: Double) -> [LabelRun] {
+        sizeRuns(width: w, height: h, units: showUnits)
+    }
+
+    // MARK: invalidation: only what changed, never the whole 5K panel per mouse move
+
+    private func invalidateLive() {
         var dirty: [NSRect] = []
         if let d = distance {
             let c = local(d.result.cursor)
             dirty.append(NSRect(x: 0, y: c.y - 8, width: bounds.width, height: 16))
             dirty.append(NSRect(x: c.x - 8, y: 0, width: 16, height: bounds.height))
-            let s = labelSize(runs: labelRuns(d.result))
+            let s = labelSize(runs: labelRuns(d.result.width, d.result.height))
             let off = DesignTokens.Metrics.labelOffset
             dirty.append(NSRect(x: c.x - off - s.width - 8, y: c.y - off - s.height - 8,
                                 width: 2 * (off + s.width + 8), height: 2 * (off + s.height + 8)))
@@ -101,6 +147,35 @@ final class OverlayView: NSView {
         lastDirty = dirty
     }
 
+    private func invalidate(from old: Scene, to new: Scene) {
+        func boxes(_ s: Scene) -> [NSRect] {
+            var out: [NSRect] = []
+            for a in s.areas { out.append(local(a.rect).insetBy(dx: -24, dy: -40)) }
+            for g in s.guides {
+                let p = localPosition(g.axis, g.position)
+                out.append(g.axis == .vertical ? NSRect(x: p - 8, y: 0, width: 16, height: bounds.height)
+                                               : NSRect(x: 0, y: p - 8, width: bounds.width, height: 16))
+            }
+            for g in s.gaps {
+                let lo = localPosition(g.axis, g.from), hi = localPosition(g.axis, g.to)
+                let c = localPosition(g.axis == .vertical ? .horizontal : .vertical, g.cross)
+                out.append(g.axis == .vertical ? NSRect(x: lo, y: c - 20, width: hi - lo, height: 40)
+                                               : NSRect(x: c - 60, y: lo, width: 120, height: hi - lo))
+            }
+            for h in s.held {
+                let a = local(h.held.start), b = local(h.held.end)
+                out.append(NSRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+                    .insetBy(dx: -60, dy: -20))
+            }
+            if s.chip != nil { out.append(NSRect(x: bounds.midX - 200, y: 0, width: 400, height: 80)) }
+            return out
+        }
+        // Small scenes: redraw every box of both. Cheap next to a full-panel redraw.
+        for r in boxes(old) + boxes(new) { setNeedsDisplay(r.intersection(bounds)) }
+    }
+
+    // MARK: drawing (order: fills → guides → lines → handles → labels → toast/chips)
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         var style = OverlayStyle()
@@ -108,6 +183,22 @@ final class OverlayView: NSView {
         style.increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         style.reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
 
+        // fills and outlines
+        for a in scene.areas {
+            drawArea(in: ctx, rect: local(a.rect), state: a.state, style: style)
+        }
+        // guides
+        for g in scene.guides {
+            let p = localPosition(g.axis, g.position)
+            let extent = 0...Double(g.axis == .vertical ? bounds.height : bounds.width)
+            drawGuide(in: ctx, axis: g.axis == .vertical ? .vertical : .horizontal, position: p,
+                      extent: extent, state: g.state, style: style)
+            if let sp = g.snapPoint { drawSnapDot(in: ctx, at: local(sp), color: style.guide, style: style) }
+        }
+        // lines
+        for h in scene.held {
+            drawMeasuringLine(in: ctx, from: local(h.held.start), to: local(h.held.end), style: style)
+        }
         if let d = distance {
             let r = d.result
             let c = local(r.cursor)
@@ -119,8 +210,41 @@ final class OverlayView: NSView {
                               style: style, capStart: r.hitLeft, capEnd: r.hitRight)
             drawMeasuringLine(in: ctx, from: CGPoint(x: c.x, y: top), to: CGPoint(x: c.x, y: bottom),
                               style: style, capStart: r.hitTop, capEnd: r.hitBottom)
-            drawCursorLabel(in: ctx, runs: labelRuns(r), cursor: c, bounds: bounds,
-                            appearance: d.appearance, style: style)
+        }
+        // handles
+        for a in scene.areas where a.state == .selected {
+            drawHandles(in: ctx, rect: local(a.rect), style: style)
+        }
+        // labels
+        for g in scene.gaps {
+            drawGuideDistance(in: ctx, axis: g.axis == .vertical ? .vertical : .horizontal,
+                              from: localPosition(g.axis, g.from), to: localPosition(g.axis, g.to),
+                              at: localPosition(g.axis == .vertical ? .horizontal : .vertical, g.cross),
+                              appearance: g.appearance, style: style)
+        }
+        for h in scene.held {
+            let a = local(h.held.start), b = local(h.held.end)
+            let runs = [LabelRun(format(h.held.length), .primary)] + (showUnits ? [LabelRun(" pt", .muted)] : [])
+            drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2),
+                      appearance: h.appearance, style: style)
+        }
+        for a in scene.areas {
+            guard let appearance = a.label else { continue }
+            let r = local(a.rect)
+            let runs = labelRuns(a.rect.size.width, a.rect.size.height)
+            let h = labelSize(runs: runs).height
+            var y = r.maxY + 8 + h / 2
+            if y + h / 2 > bounds.maxY - DesignTokens.Metrics.edgeMargin { y = r.minY - 8 - h / 2 }
+            drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: r.midX, y: y), appearance: appearance,
+                      style: style, selected: a.state == .selected)
+        }
+        if let d = distance {
+            drawCursorLabel(in: ctx, runs: labelRuns(d.result.width, d.result.height), cursor: local(d.result.cursor),
+                            bounds: bounds, appearance: d.appearance, style: style)
+        }
+        // toast and chips
+        if let chip = scene.chip {
+            drawChip(in: ctx, text: chip, centeredAt: CGPoint(x: bounds.midX, y: 40), style: style)
         }
         if let t = toast {
             drawToast(in: ctx, text: t.text, centeredAt: local(t.at), appearance: t.appearance, style: style)
