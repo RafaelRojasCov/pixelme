@@ -173,7 +173,7 @@ func drawPanel(_ title: String, mock: Mock?, origin: CGPoint) -> (panel: CGRect,
     // S03 raw (no snap) area + S06 screenshot region with 8 pt padding.
     drawArea(in: ctx, rect: chip, state: .raw, style: style)
     drawScreenshotRegion(in: ctx, rect: chip, padding: 8, style: style)
-    autoLabel(sizeRuns(width: chip.width, height: chip.height, units: false),
+    autoLabel(sizeRuns(width: chip.width, height: chip.height, unit: UnitDisplay(showSuffix: false)),
               centeredAt: CGPoint(x: chip.midX, y: chip.maxY + 22))
 
     // Labels go on the top layer, after every line and box (components.md, draw order).

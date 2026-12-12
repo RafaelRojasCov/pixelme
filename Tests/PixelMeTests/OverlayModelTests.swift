@@ -176,7 +176,7 @@ final class OverlayModelTests: XCTestCase {
         var m = OverlayModel()
         drawArea(&m, from: pt(8, 3), to: pt(80, 55))
         m.apply(.move(pt(90, 50)), pixels: pixels)
-        XCTAssertEqual(m.apply(.copy, pixels: pixels), [.copy("40 × 30"), .toast("Copied 40 × 30")])
+        XCTAssertEqual(m.apply(.copy, pixels: pixels), [.copy("40 × 30"), .toast("Copied 40 × 30 pt")])
     }
 
     func testClickSelectsAndDeleteRemoves() {

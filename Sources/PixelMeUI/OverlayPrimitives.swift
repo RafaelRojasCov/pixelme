@@ -201,9 +201,10 @@ public func drawGuide(in ctx: CGContext, axis: Axis, position: Double, extent: C
 
 /// Connector between two parallel guides with a centred distance badge.
 public func drawGuideDistance(in ctx: CGContext, axis: Axis, from a: Double, to b: Double, at cross: Double,
+                              unit: UnitDisplay = UnitDisplay(),
                               appearance: LabelAppearance, style: OverlayStyle) {
     let lo = min(a, b), hi = max(a, b)
-    let text = [LabelRun(format(hi - lo), .primary), LabelRun(" pt", .muted)]
+    let text = valueRuns(hi - lo, unit: unit)
     switch axis {
     case .horizontal: // horizontal guides → vertical connector
         drawHaloLine(in: ctx, from: CGPoint(x: cross, y: lo), to: CGPoint(x: cross, y: hi), color: style.guide, style: style)
@@ -236,12 +237,18 @@ public func format(_ v: Double) -> String {
     return r == r.rounded() ? String(Int(r)) : String(format: "%.1f", r)
 }
 
-/// The usual measurement content: "128 × 64 pt" with optional ratio.
-public func sizeRuns(width: Double, height: Double, units: Bool = true, ratio: String? = nil) -> [LabelRun] {
-    var runs = [LabelRun("\(format(width)) × \(format(height))")]
-    if units { runs.append(LabelRun(" pt", .muted)) }
+/// The usual measurement content: "128 × 64 pt" with optional ratio. Sizes in points,
+/// shown in `unit`.
+public func sizeRuns(width: Double, height: Double, unit: UnitDisplay = UnitDisplay(), ratio: String? = nil) -> [LabelRun] {
+    var runs = [LabelRun(unit.size(width, height))]
+    if let s = unit.suffix { runs.append(LabelRun(" \(s)", .muted)) }
     if let ratio { runs.append(LabelRun("  \(ratio)", .muted)) }
     return runs
+}
+
+/// One length: "128 pt".
+public func valueRuns(_ points: Double, unit: UnitDisplay = UnitDisplay()) -> [LabelRun] {
+    [LabelRun(unit.text(points), .primary)] + (unit.suffix.map { [LabelRun(" \($0)", .muted)] } ?? [])
 }
 
 private func labelFont(size: Double, weight: NSFont.Weight) -> CTFont {

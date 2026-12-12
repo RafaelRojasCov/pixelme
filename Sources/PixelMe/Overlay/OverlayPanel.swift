@@ -121,7 +121,8 @@ final class OverlayView: NSView {
     }
 
     let display: DisplayInfo
-    var showUnits = true
+    /// The unit labels use, with this display's scale.
+    var units = UnitDisplay()
     var measureColor = DesignTokens.Overlay.measure
     var guideColor = DesignTokens.Overlay.guide
 
@@ -180,7 +181,7 @@ final class OverlayView: NSView {
     }
 
     private func labelRuns(_ w: Double, _ h: Double) -> [LabelRun] {
-        sizeRuns(width: w, height: h, units: showUnits)
+        sizeRuns(width: w, height: h, unit: units)
     }
 
     // MARK: invalidation: only what changed, never the whole 5K panel per mouse move
@@ -245,7 +246,7 @@ final class OverlayView: NSView {
     /// Where an area's size label goes: centred under it, or above it near the bottom edge.
     func areaLabelRect(_ a: LogicalRect, ratio: String? = nil) -> CGRect {
         let r = local(a)
-        let s = labelSize(runs: sizeRuns(width: a.size.width, height: a.size.height, units: showUnits, ratio: ratio))
+        let s = labelSize(runs: sizeRuns(width: a.size.width, height: a.size.height, unit: units, ratio: ratio))
         var y = r.maxY + 8
         if y + s.height > bounds.maxY - DesignTokens.Metrics.edgeMargin { y = r.minY - 8 - s.height }
         return CGRect(x: r.midX - s.width / 2, y: y, width: s.width, height: s.height)
@@ -330,17 +331,17 @@ final class OverlayView: NSView {
             drawGuideDistance(in: ctx, axis: g.axis == .vertical ? .vertical : .horizontal,
                               from: localPosition(g.axis, g.from), to: localPosition(g.axis, g.to),
                               at: localPosition(g.axis == .vertical ? .horizontal : .vertical, g.cross),
-                              appearance: g.appearance, style: style)
+                              unit: units, appearance: g.appearance, style: style)
         }
         for h in scene.held {
             let a = local(h.held.start), b = local(h.held.end)
-            let runs = [LabelRun(format(h.held.length), .primary)] + (showUnits ? [LabelRun(" pt", .muted)] : [])
+            let runs = valueRuns(h.held.length, unit: units)
             drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2),
                       appearance: h.appearance, style: style)
         }
         for a in scene.areas {
             guard let appearance = a.label else { continue }
-            let runs = sizeRuns(width: a.rect.size.width, height: a.rect.size.height, units: showUnits, ratio: a.ratio)
+            let runs = sizeRuns(width: a.rect.size.width, height: a.rect.size.height, unit: units, ratio: a.ratio)
             let lr = areaLabelRect(a.rect, ratio: a.ratio)
             drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: lr.midX, y: lr.midY), appearance: appearance,
                       style: style, selected: a.state == .selected)
@@ -356,9 +357,9 @@ final class OverlayView: NSView {
                       rect: r, lines: l.lines.map { ($0.axis == .vertical ? .vertical : .horizontal, localPosition($0.axis, $0.position)) },
                       snapped: l.snapped, style: style)
             var runs: [LabelRun] = []
-            if let x = l.x { runs += [LabelRun("x ", .muted), LabelRun(format(localPosition(.vertical, x)), .primary)] }
-            if let y = l.y { runs += [LabelRun(runs.isEmpty ? "y " : "  y ", .muted), LabelRun(format(localPosition(.horizontal, y)), .primary)] }
-            if showUnits { runs.append(LabelRun(" pt", .muted)) }
+            if let x = l.x { runs += [LabelRun("x ", .muted), LabelRun(units.text(localPosition(.vertical, x)), .primary)] }
+            if let y = l.y { runs += [LabelRun(runs.isEmpty ? "y " : "  y ", .muted), LabelRun(units.text(localPosition(.horizontal, y)), .primary)] }
+            if let s = units.suffix { runs.append(LabelRun(" \(s)", .muted)) }
             let below = r.maxY + 16 + DesignTokens.Metrics.labelHeight / 2 <= bounds.maxY
             drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: r.midX, y: below ? r.maxY + 16 : r.minY - 16),
                       appearance: .dark, style: style)

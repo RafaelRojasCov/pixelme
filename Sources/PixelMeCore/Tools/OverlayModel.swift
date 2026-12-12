@@ -144,6 +144,8 @@ public struct OverlayModel: Equatable, Sendable {
     /// Where a guide would land if placed now (guide mode).
     public var guidePreview: GuideSnapper.Result?
     public var tolerance: Tolerance
+    /// The unit copied numbers are in (the overlay draws labels with the same unit).
+    public var unit: MeasureUnit = .points
 
     /// A press-and-release shorter than this (points) is a click, not a drag.
     public static let clickSlop = 3.0
@@ -274,8 +276,8 @@ public struct OverlayModel: Equatable, Sendable {
             return []
 
         case .copy:
-            guard let text = copyText() else { return [] }
-            return [.copy(text), .toast("Copied \(text)")]
+            guard let text = copyText(pixels) else { return [] }
+            return [.copy(text), .toast("Copied \(text) \(unit.suffix)")]
 
         case .delete:
             guard let id = selection else { return [] }
@@ -452,12 +454,16 @@ public struct OverlayModel: Equatable, Sendable {
         return near.last?.id
     }
 
-    private func copyText() -> String? {
+    /// Numbers only, in the chosen unit, using the scale of the display they're on.
+    private func copyText(_ pixels: PixelLookup) -> String? {
+        func units(at p: LogicalPoint) -> UnitDisplay {
+            UnitDisplay(unit: unit, scale: pixels(p)?.scale ?? 2)
+        }
         if let id = selection, let a = areas.first(where: { $0.id == id }) {
-            return "\(MeasureFormat.points(a.rect.size.width)) × \(MeasureFormat.points(a.rect.size.height))"
+            return units(at: LogicalPoint(x: a.rect.midX, y: a.rect.midY)).size(a.rect.size.width, a.rect.size.height)
         }
         if let r = distance {
-            return "\(MeasureFormat.points(r.width)) × \(MeasureFormat.points(r.height))"
+            return units(at: r.cursor).size(r.width, r.height)
         }
         return nil
     }

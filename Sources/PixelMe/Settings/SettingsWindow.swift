@@ -127,6 +127,7 @@ struct AppearanceTab: View {
     @AppStorage(PrefKey.measureColor) private var measureHex = ""
     @AppStorage(PrefKey.guideColor) private var guideHex = ""
     @AppStorage(PrefKey.showUnits) private var showUnits = true
+    @AppStorage(PrefKey.unit) private var unit = MeasureUnit.points.rawValue
     @AppStorage(PrefKey.showAspectRatio) private var showAspectRatio = false
     @AppStorage(PrefKey.showSizeIndicators) private var showSizeIndicators = false
     @AppStorage(PrefKey.showHints) private var showHints = true
@@ -143,7 +144,13 @@ struct AppearanceTab: View {
                 colorRow("Guides", hex: $guideHex, fallback: DesignTokens.Overlay.guide)
             }
             Section {
-                Toggle("Show “pt” after numbers", isOn: $showUnits)
+                Picker("Units", selection: $unit) {
+                    Text("Points (pt)").tag(MeasureUnit.points.rawValue)
+                    Text("Pixels (px), as in Figma, Sketch and CSS").tag(MeasureUnit.pixels.rawValue)
+                    Text("Screen pixels (px), the display's real pixels").tag(MeasureUnit.screenPixels.rawValue)
+                }
+                Text(unitHelp).font(.callout).foregroundStyle(.secondary)
+                Toggle("Show the unit after numbers", isOn: $showUnits)
                 Toggle("Show the aspect ratio of areas", isOn: $showAspectRatio)
                 Toggle("Show width and height marks on areas", isOn: $showSizeIndicators)
                 Toggle("Show key tips in a corner while measuring", isOn: $showHints)
@@ -156,6 +163,14 @@ struct AppearanceTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var unitHelp: String {
+        switch MeasureUnit(rawValue: unit) ?? .points {
+        case .points: return "What macOS and Xcode lay out in."
+        case .pixels: return "Design tools and CSS call points “px”: the numbers are the same as points, so they match your design files."
+        case .screenPixels: return "Points × the display's scale: twice the numbers on a Retina display. Copied numbers use this unit too."
+        }
     }
 
     private func colorRow(_ title: String, hex: Binding<String>, fallback: RGBA) -> some View {
