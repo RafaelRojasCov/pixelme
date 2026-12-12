@@ -47,7 +47,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PixelMeTests",
-            dependencies: ["PixelMeCore"],
+            dependencies: ["PixelMeCore", "PixelMeUI"],
             path: "Tests/PixelMeTests"
         )
     ]
