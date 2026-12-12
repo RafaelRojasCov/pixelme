@@ -58,6 +58,9 @@ final class SessionStoreTests: XCTestCase {
         let session = Session(lastSavedAt: Date.distantPast)
         try store.save(session)
         let loaded = store.load()
-        XCTAssertGreaterThan(loaded.lastSavedAt, before)
+        // Not "strictly after": two Date() calls can land on the same clock tick, and the
+        // JSON round trip of a Double date can round it down by a few microseconds.
+        XCTAssertGreaterThanOrEqual(loaded.lastSavedAt.timeIntervalSince(before), -0.001)
+        XCTAssertGreaterThan(loaded.lastSavedAt, Date.distantPast.addingTimeInterval(1))
     }
 }
