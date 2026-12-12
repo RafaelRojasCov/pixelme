@@ -77,6 +77,15 @@ final class OverlayView: NSView {
         var appearance: LabelAppearance
     }
 
+    /// The magnifier shown while placing a guide.
+    struct Loupe: Equatable {
+        var cursor: LogicalPoint     // global; the loupe sits beside it
+        var focus: LogicalPoint      // global; the magnified point
+        var axis: GuideAxis
+        var position: Double         // global
+        var snapped: Bool
+    }
+
     /// What was measured on this display, plus the guide preview and the mode chip.
     struct Scene: Equatable {
         var areas: [AreaItem] = []
@@ -91,6 +100,9 @@ final class OverlayView: NSView {
 
     var distance: Distance? { didSet { if distance != oldValue { invalidateLive() } } }
     var toast: Toast? { didSet { if toast != oldValue { invalidateLive() } } }
+    var loupe: Loupe? { didSet { if loupe != oldValue { invalidateLive() } } }
+    /// This display's captured colour frame, for the loupe. Dropped with the panel.
+    var image: CGImage?
     var scene = Scene() { didSet { if scene != oldValue { invalidate(from: oldValue, to: scene) } } }
 
     private var lastDirty: [NSRect] = []
@@ -142,6 +154,10 @@ final class OverlayView: NSView {
         if let t = toast {
             let c = local(t.at)
             dirty.append(NSRect(x: c.x - 200, y: c.y - 40, width: 400, height: 80))
+        }
+        if let l = loupe {
+            // the loupe, the label under it, and the guide preview strip it follows
+            dirty.append(loupeRect(cursor: local(l.cursor), bounds: bounds).insetBy(dx: -40, dy: -40))
         }
         for r in lastDirty + dirty { setNeedsDisplay(r) }
         lastDirty = dirty
@@ -241,6 +257,19 @@ final class OverlayView: NSView {
         if let d = distance {
             drawCursorLabel(in: ctx, runs: labelRuns(d.result.width, d.result.height), cursor: local(d.result.cursor),
                             bounds: bounds, appearance: d.appearance, style: style)
+        }
+        // loupe, then its position label
+        if let l = loupe, let image {
+            let r = loupeRect(cursor: local(l.cursor), bounds: bounds)
+            drawLoupe(in: ctx, image: image, imageScale: Double(image.width) / bounds.width, focus: local(l.focus),
+                      rect: r, guide: (l.axis == .vertical ? .vertical : .horizontal, localPosition(l.axis, l.position)),
+                      snapped: l.snapped, style: style)
+            let local = localPosition(l.axis, l.position)
+            let runs = [LabelRun(l.axis == .vertical ? "x " : "y ", .muted), LabelRun(format(local), .primary)]
+                + (showUnits ? [LabelRun(" pt", .muted)] : [])
+            let below = r.maxY + 16 + DesignTokens.Metrics.labelHeight / 2 <= bounds.maxY
+            drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: r.midX, y: below ? r.maxY + 16 : r.minY - 16),
+                      appearance: .dark, style: style)
         }
         // toast and chips
         if let chip = scene.chip {

@@ -59,10 +59,10 @@ final class OverlayCoordinator {
         let started = Date()
         Task { @MainActor in
             do {
-                let (shots, timing) = try await capture.captureAll(displays: displays)
+                let (shots, images, timing) = try await capture.captureAll(displays: displays)
                 guard gen == generation else { return }   // closed while capturing
                 isActivating = false
-                present(screens: screens, frames: shots)
+                present(screens: screens, frames: shots, images: images)
                 DiagnosticsLog.write(String(format: "overlay ready in %.0f ms on %d display(s): %@",
                                             Date().timeIntervalSince(started) * 1000, shots.count, timing.description))
             } catch {
@@ -73,12 +73,13 @@ final class OverlayCoordinator {
         }
     }
 
-    private func present(screens: [NSScreen], frames: [UInt32: LumaBuffer]) {
+    private func present(screens: [NSScreen], frames: [UInt32: LumaBuffer], images: [UInt32: CGImage]) {
         self.frames = frames
         for screen in screens {
             guard let frame = frames[screen.displayID] else { continue }
             let panel = OverlayPanel(screen: screen, display: frame.display)
             panel.overlayView.showUnits = UserDefaults.standard.object(forKey: PrefKey.showUnits) as? Bool ?? true
+            panel.overlayView.image = images[screen.displayID]
             panel.orderFrontRegardless()
             panels[screen.displayID] = panel
         }
@@ -160,16 +161,17 @@ final class OverlayCoordinator {
     private func input(for event: NSEvent) -> OverlayInput? {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         switch (event.keyCode, flags) {
-        case (53, _): return .escape                    // Esc
-        case (8, .command): return .copy                // ⌘C
-        case (51, .command): return .clearAll           // ⌘⌫
-        case (51, []), (117, []): return .delete        // ⌫, ⌦
-        case (4, []): return .holdHorizontal            // H
-        case (9, []): return .holdVertical              // V
-        case (5, []): return .guideTool                 // G
-        case (48, []): return .toggleGuideAxis          // Tab
-        case (33, []): return .toleranceDown            // [
-        case (30, []): return .toleranceUp              // ]
+        // Keep in step with ShortcutCatalog, which shows these to the user.
+        case (KeyCode.escape, _): return .escape
+        case (KeyCode.c, .command): return .copy
+        case (KeyCode.delete, .command): return .clearAll
+        case (KeyCode.delete, []), (KeyCode.forwardDelete, []): return .delete
+        case (KeyCode.h, []): return .holdHorizontal
+        case (KeyCode.v, []): return .holdVertical
+        case (KeyCode.g, []): return .guideTool
+        case (KeyCode.tab, []): return .toggleGuideAxis
+        case (KeyCode.toleranceDown, []): return .toleranceDown   // [ on US, ´ on Spanish
+        case (KeyCode.toleranceUp, []): return .toleranceUp       // ] on US, + on Spanish
         default: return nil
         }
     }
@@ -256,6 +258,13 @@ final class OverlayCoordinator {
             for h in model.held where h.displayID == id {
                 let mid = LogicalPoint(x: (h.start.x + h.end.x) / 2, y: (h.start.y + h.end.y) / 2)
                 scene.held.append(.init(held: h, appearance: labelLooks[h.id] ?? remember(h.id, look(near: mid, w: h.length, h: 0, in: frame))))
+            }
+            // Loupe while placing a guide, centred on where the guide would land.
+            if here, let p = model.guidePreview, let c = cursor {
+                let focus = p.axis == .vertical ? LogicalPoint(x: p.position, y: c.y) : LogicalPoint(x: c.x, y: p.position)
+                view.loupe = .init(cursor: c, focus: focus, axis: p.axis, position: p.position, snapped: p.kind != .free)
+            } else {
+                view.loupe = nil
             }
             if here, case .guide(let axis) = model.mode {
                 scene.chip = axis == .vertical ? "Vertical guide · Tab for horizontal" : "Horizontal guide · Tab for vertical"

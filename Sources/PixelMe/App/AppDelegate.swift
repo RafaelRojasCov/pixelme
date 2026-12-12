@@ -1,5 +1,6 @@
-/// App shell: menu bar item (S01), global hotkey, settings (S09–S14),
-/// permissions onboarding (S15), licence check, and the overlay coordinator.
+/// App shell: menu bar item (S01), global hotkey, settings (S09–S11),
+/// keyboard shortcuts window, permissions onboarding (S15), and the overlay
+/// coordinator. PixelMe is free for now: no trial, no licence check.
 
 #if os(macOS)
 import AppKit
@@ -19,10 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var overlay = OverlayCoordinator(watchdog: watchdog)
     private let permissions = PermissionsManager()
     private var onboarding: PermissionsOnboardingWindowController?
-    private let licence = LicenceModel(manager: LicenceManager(client: NoProviderLicenceClient(),
-                                                               store: FileLicenceStore()))
-    private lazy var settings = SettingsWindowController(licence: licence)
-    private var licenceItem: NSMenuItem?
+    private lazy var settings = SettingsWindowController()
+    private lazy var shortcuts = ShortcutsWindowController()
     private var clearItem: NSMenuItem?
     private var toleranceItems: [NSMenuItem] = []
 
@@ -43,8 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { await ShareableContentCache.shared.invalidate() }
         }
 
-        DiagnosticsLog.write("launched from \(Bundle.main.bundlePath); licence \(licence.access)")
-        licence.validateIfDue()
+        DiagnosticsLog.write("launched from \(Bundle.main.bundlePath)")
         Task { @MainActor in
             if await !ScreenAccess.check() { showOnboarding() }
         }
@@ -89,9 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(tolerance)
         menu.addItem(.separator())
 
-        let status = NSMenuItem(title: "", action: #selector(openLicence), keyEquivalent: "")
-        menu.addItem(status)
-        licenceItem = status
+        menu.addItem(NSMenuItem(title: "Keyboard Shortcuts…", action: #selector(openShortcuts), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Screen Recording Access…", action: #selector(openOnboarding), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openPreferences), keyEquivalent: ","))
         menu.addItem(.separator())
@@ -103,16 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Refresh the menu's live parts each time it opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        licence.refresh()
         clearItem?.isEnabled = overlay.hasMeasurements
         let current = overlay.tolerance
         for i in toleranceItems { i.state = i.tag == current.rawValue ? .on : .off }
-        switch licence.access {
-        case .trial(let days): licenceItem?.title = days == 1 ? "Trial: last day…" : "Trial: \(days) days left…"
-        case .licensed: licenceItem?.title = "Licence…"
-        case .grace: licenceItem?.title = "Licence: check needed…"
-        case .locked: licenceItem?.title = "Enter Licence Key…"
-        }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -121,11 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func clearAll() { overlay.clearAll() }
 
+    @objc private func openShortcuts() { shortcuts.show() }
+
     @objc private func pickTolerance(_ sender: NSMenuItem) {
         if let t = Tolerance(rawValue: sender.tag) { overlay.tolerance = t }
     }
-
-    @objc private func openLicence() { settings.show(.licence) }
 
     @objc private func measureFromMenu() {
         // Let the menu finish closing before capturing the screen.
@@ -137,14 +126,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// No permission gate here: the capture itself is the check, and a refusal
     /// comes back through `onError` as `CaptureError.noPermission`.
     private func measureRequested() {
-        if !overlay.isActive {
-            licence.refresh()
-            guard licence.access.canMeasure else {
-                DiagnosticsLog.write("measure blocked: \(licence.access)")
-                settings.show(.licence)
-                return
-            }
-        }
         overlay.toggle()
     }
 

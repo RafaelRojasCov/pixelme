@@ -365,3 +365,91 @@ public func drawChip(in ctx: CGContext, text: String, centeredAt c: CGPoint,
     drawLabel(in: ctx, runs: [LabelRun(text)], centeredAt: c, appearance: appearance, style: style)
 }
 #endif
+
+// MARK: - Loupe
+
+/// Where the loupe sits: beside the cursor (below-right), flipped to stay inside `bounds`.
+public func loupeRect(cursor c: CGPoint, bounds: CGRect) -> CGRect {
+    let d = DesignTokens.Metrics.loupeSize, off = DesignTokens.Metrics.loupeOffset
+    let m = DesignTokens.Metrics.edgeMargin
+    var x = c.x + off, y = c.y + off
+    if x + d > bounds.maxX - m { x = c.x - off - d }
+    if y + d > bounds.maxY - m { y = c.y - off - d }
+    return CGRect(x: max(bounds.minX + m, x), y: max(bounds.minY + m, y), width: d, height: d)
+}
+
+/// A round magnifier showing the captured pixels around `focus`, one source
+/// pixel per square, with the guide being placed drawn through it.
+///
+/// - image: the display's captured frame (covers the view; `imageScale` pixels per point)
+/// - focus: the point to magnify, in the view's coordinates (flipped, points)
+/// - guide: the guide's axis and position in view coordinates, drawn across the loupe
+public func drawLoupe(in ctx: CGContext, image: CGImage, imageScale: Double, focus: CGPoint,
+                      rect: CGRect, guide: (axis: Axis, position: Double)?, snapped: Bool,
+                      style: OverlayStyle) {
+    let zoom = DesignTokens.Metrics.loupeZoom
+    let ring = DesignTokens.Metrics.loupeRingWidth
+    // Each source pixel becomes `px` points, and the focus pixel sits in the middle.
+    let px = zoom / imageScale
+    let n = Int((rect.width / px).rounded(.up)) | 1          // odd, so one pixel is the centre
+    let fx = Int((focus.x * imageScale).rounded(.down)), fy = Int((focus.y * imageScale).rounded(.down))
+    let src = CGRect(x: fx - n / 2, y: fy - n / 2, width: n, height: n)
+    let grid = CGRect(x: rect.midX - Double(n) * px / 2, y: rect.midY - Double(n) * px / 2,
+                      width: Double(n) * px, height: Double(n) * px)
+    // Map a view coordinate to the loupe.
+    func mapX(_ x: Double) -> Double { grid.minX + (x * imageScale - src.minX) * px }
+    func mapY(_ y: Double) -> Double { grid.minY + (y * imageScale - src.minY) * px }
+
+    ctx.saveGState()
+    ctx.addEllipse(in: rect)
+    ctx.clip()
+    ctx.setFillColor(style.halo.cgColor)
+    ctx.fill(rect)
+
+    let visible = src.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    if !visible.isNull, let crop = image.cropping(to: visible) {
+        let dest = CGRect(x: grid.minX + (visible.minX - src.minX) * px,
+                          y: grid.minY + (visible.minY - src.minY) * px,
+                          width: visible.width * px, height: visible.height * px)
+        ctx.saveGState()
+        ctx.interpolationQuality = .none
+        // The view is flipped; CGImage draws bottom-up, so flip around the destination.
+        ctx.translateBy(x: 0, y: dest.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(crop, in: CGRect(x: dest.minX, y: 0, width: dest.width, height: dest.height))
+        ctx.restoreGState()
+    }
+
+    // The guide through the loupe, at its magnified position.
+    if let g = guide {
+        var s = style
+        s.lineWidth = 1
+        switch g.axis {
+        case .vertical:
+            let x = mapX(g.position)
+            drawHaloLine(in: ctx, from: CGPoint(x: x, y: rect.minY), to: CGPoint(x: x, y: rect.maxY), color: s.guide, style: s)
+        case .horizontal:
+            let y = mapY(g.position)
+            drawHaloLine(in: ctx, from: CGPoint(x: rect.minX, y: y), to: CGPoint(x: rect.maxX, y: y), color: s.guide, style: s)
+        }
+    }
+    // The focus pixel, outlined.
+    let centre = CGRect(x: grid.minX + Double(n / 2) * px, y: grid.minY + Double(n / 2) * px, width: px, height: px)
+    ctx.setStrokeColor(style.halo.cgColor)
+    ctx.setLineWidth(2)
+    ctx.stroke(centre.insetBy(dx: -1, dy: -1))
+    ctx.setStrokeColor((snapped ? style.guide : style.crosshair).cgColor)
+    ctx.setLineWidth(1)
+    ctx.stroke(centre.insetBy(dx: -0.5, dy: -0.5))
+    ctx.restoreGState()
+
+    // Ring: halo outside, guide colour inside, so it reads on any background.
+    ctx.saveGState()
+    ctx.setStrokeColor(style.halo.cgColor)
+    ctx.setLineWidth(ring + 2 * style.effectiveHalo)
+    ctx.strokeEllipse(in: rect)
+    ctx.setStrokeColor((snapped ? style.guide : style.crosshair).cgColor)
+    ctx.setLineWidth(ring)
+    ctx.strokeEllipse(in: rect)
+    ctx.restoreGState()
+}

@@ -83,6 +83,10 @@ public enum DesignTokens {
         public static let guideHitWidth: Double = 6
         public static let toastHeight: Double = 28
         public static let edgeMargin: Double = 4
+        public static let loupeSize: Double = 132
+        public static let loupeZoom: Double = 8
+        public static let loupeOffset: Double = 24
+        public static let loupeRingWidth: Double = 2
     }
 
     public enum Radius {

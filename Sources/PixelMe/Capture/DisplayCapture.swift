@@ -55,8 +55,10 @@ struct DisplayCapture {
         var description: String { String(format: "content %.0f ms, capture %.0f ms, convert %.0f ms", content, capture, convert) }
     }
 
-    /// One frame per connected display, keyed by `CGDirectDisplayID`. Displays are captured in parallel.
-    func captureAll(displays: [DisplayInfo]) async throws -> (frames: [UInt32: LumaBuffer], timing: Timing) {
+    /// One frame per connected display, keyed by `CGDirectDisplayID`, as grey levels for
+    /// measuring and as the colour image for the loupe. Displays are captured in parallel.
+    func captureAll(displays: [DisplayInfo]) async throws
+        -> (frames: [UInt32: LumaBuffer], images: [UInt32: CGImage], timing: Timing) {
         var timing = Timing()
         var t = Date()
         // Don't trust CGPreflightScreenCaptureAccess (see ScreenAccess): ask ScreenCaptureKit,
@@ -109,7 +111,9 @@ struct DisplayCapture {
         }
         timing.convert = Date().timeIntervalSince(t) * 1000
         guard !frames.isEmpty else { throw CaptureError.noDisplays }
-        return (frames, timing)
+        var images: [UInt32: CGImage] = [:]
+        for (info, image) in shots { images[info.id] = image }
+        return (frames, images, timing)
     }
 
     /// Draws the frame into an 8-bit grey bitmap. Row 0 of the bitmap is the top row.

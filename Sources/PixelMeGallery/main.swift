@@ -149,7 +149,8 @@ func drawMock(_ m: Mock?, in p: CGRect) -> (card: CGRect, button: CGRect, chip: 
 
 // MARK: one panel = every primitive
 
-func drawPanel(_ title: String, mock: Mock?, origin: CGPoint) {
+@discardableResult
+func drawPanel(_ title: String, mock: Mock?, origin: CGPoint) -> (panel: CGRect, button: CGRect) {
     let p = CGRect(x: origin.x, y: origin.y, width: panelW, height: panelH)
     text(title, at: CGPoint(x: p.minX, y: p.minY - 30), size: 13, weight: .semibold, color: DesignTokens.Palette.text)
     let (card, button, chip) = drawMock(mock, in: p)
@@ -208,6 +209,7 @@ func drawPanel(_ title: String, mock: Mock?, origin: CGPoint) {
     drawChip(in: ctx, text: "Frozen", centeredAt: chipAt,
              appearance: AutoContrast.appearance(forBackgroundLuminance: chipLum), style: style)
     ctx.restoreGState()
+    return (p, button)
 }
 
 // MARK: render
@@ -217,8 +219,25 @@ text("PixelMe overlay primitives (placeholder palette, replica-design)", at: CGP
      size: 15, weight: .bold, color: DesignTokens.Palette.text)
 let titles = ["On light content", "On dark content", "On busy content"]
 let mocks: [Mock?] = [lightMock, darkMock, nil]
+var placed: [(panel: CGRect, button: CGRect)] = []
 for i in 0..<3 {
-    drawPanel(titles[i], mock: mocks[i], origin: CGPoint(x: gap + Double(i) * (panelW + gap), y: header + 8))
+    placed.append(drawPanel(titles[i], mock: mocks[i], origin: CGPoint(x: gap + Double(i) * (panelW + gap), y: header + 8)))
+}
+
+// S04 loupe while placing a vertical guide on the button's left edge, magnifying
+// the rendered gallery itself (as the app magnifies the captured screen).
+if let snapshot = ctx.makeImage() {
+    for (p, button) in placed {
+        let focus = CGPoint(x: button.minX, y: button.midY)
+        let cursor = CGPoint(x: button.minX + 3, y: button.midY)
+        drawGuide(in: ctx, axis: .vertical, position: button.minX, extent: p.minY...p.maxY, state: .placing, style: style)
+        drawSnapDot(in: ctx, at: focus, color: style.guide, style: style)
+        let r = loupeRect(cursor: cursor, bounds: p)
+        drawLoupe(in: ctx, image: snapshot, imageScale: scale, focus: focus, rect: r,
+                  guide: (.vertical, button.minX), snapped: true, style: style)
+        autoLabel([LabelRun("x ", .muted), LabelRun(format(button.minX - p.minX), .primary), LabelRun(" pt", .muted)],
+                  centeredAt: CGPoint(x: r.midX, y: r.maxY + 16))
+    }
 }
 
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "replica/design/gallery.png"
