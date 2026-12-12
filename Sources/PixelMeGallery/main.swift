@@ -234,7 +234,7 @@ if let snapshot = ctx.makeImage() {
         drawSnapDot(in: ctx, at: focus, color: style.guide, style: style)
         let r = loupeRect(cursor: cursor, bounds: p)
         drawLoupe(in: ctx, image: snapshot, imageScale: scale, focus: focus, rect: r,
-                  guide: (.vertical, button.minX), snapped: true, style: style)
+                  lines: [(.vertical, button.minX)], snapped: true, style: style)
         autoLabel([LabelRun("x ", .muted), LabelRun(format(button.minX - p.minX), .primary), LabelRun(" pt", .muted)],
                   centeredAt: CGPoint(x: r.midX, y: r.maxY + 16))
     }

@@ -314,12 +314,36 @@ final class OverlayModelTests: XCTestCase {
         XCTAssertEqual(m.apply(.screenshot(save: true), pixels: pixels), [.screenshot(areaID: id, save: true)])
     }
 
-    func testCrosshairFollowsShift() {
+    func testCrosshairFollowsShiftAndSnapsEachLine() throws {
         var m = OverlayModel()
+        m.apply(.move(pt(63, 25)), pixels: pixels)                      // 3 pt right of the rectangle's right edge
         m.apply(.crosshair(true), pixels: pixels)
-        XCTAssertTrue(m.crosshair)
+        let c = try XCTUnwrap(m.crosshairAt)
+        XCTAssertEqual(c.x.position, 60)
+        XCTAssertEqual(c.x.kind, .edge)
+        XCTAssertEqual(c.y.position, 25, "no edge near y 25: that line stays on the pointer")
+        XCTAssertEqual(c.y.kind, .free)
+        XCTAssertTrue(c.snapped)
         m.apply(.crosshair(false), pixels: pixels)
-        XCTAssertFalse(m.crosshair)
+        XCTAssertNil(m.crosshairAt)
+    }
+
+    func testHoverShowsWhichGuideAClickWouldGrab() {
+        var m = OverlayModel()
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.press(pt(85, 5), raw: false), pixels: pixels)          // vertical guide at 85
+        let id = m.guides[0].id
+        m.apply(.move(pt(87, 30)), pixels: pixels)
+        XCTAssertEqual(m.hover, id)
+        XCTAssertNil(m.guidePreview, "over a grabbable guide, no new-guide preview")
+        m.apply(.toggleGuideAxis, pixels: pixels)
+        m.apply(.move(pt(87, 30)), pixels: pixels)
+        XCTAssertNil(m.hover, "placing horizontal guides: a vertical one isn't grabbable")
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.move(pt(83, 30)), pixels: pixels)
+        XCTAssertEqual(m.hover, id, "measuring: any guide is grabbable")
+        m.apply(.move(pt(70, 30)), pixels: pixels)
+        XCTAssertNil(m.hover)
     }
 
     func testFormatting() {

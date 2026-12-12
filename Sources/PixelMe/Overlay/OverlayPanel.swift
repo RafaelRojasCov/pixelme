@@ -78,12 +78,19 @@ final class OverlayView: NSView {
     }
 
     /// The magnifier shown while placing a guide.
+    /// The magnifier shown while placing or moving a guide, and with the crosshair.
     struct Loupe: Equatable {
+        struct Line: Equatable {
+            var axis: GuideAxis
+            var position: Double     // global
+        }
         var cursor: LogicalPoint     // global; the loupe sits beside it
         var focus: LogicalPoint      // global; the magnified point
-        var axis: GuideAxis
-        var position: Double         // global
+        var lines: [Line]
         var snapped: Bool
+        /// Shown under the loupe (global); nil to leave that coordinate out.
+        var x: Double?
+        var y: Double?
     }
 
     /// What was measured on this display, plus the guide preview and the mode chip.
@@ -292,12 +299,6 @@ final class OverlayView: NSView {
             drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: lr.midX, y: lr.midY), appearance: appearance,
                       style: style, selected: a.state == .selected)
         }
-        if let p = crosshair {
-            let l = display.local(p)
-            let runs = [LabelRun("x ", .muted), LabelRun(format(l.x), .primary),
-                        LabelRun("  y ", .muted), LabelRun(format(l.y), .primary)]
-            drawCursorLabel(in: ctx, runs: runs, cursor: local(p), bounds: bounds, appearance: .dark, style: style)
-        }
         if let d = distance {
             drawCursorLabel(in: ctx, runs: labelRuns(d.result.width, d.result.height), cursor: local(d.result.cursor),
                             bounds: bounds, appearance: d.appearance, style: style)
@@ -306,11 +307,12 @@ final class OverlayView: NSView {
         if let l = loupe, let image {
             let r = loupeRect(cursor: local(l.cursor), bounds: bounds)
             drawLoupe(in: ctx, image: image, imageScale: Double(image.width) / bounds.width, focus: local(l.focus),
-                      rect: r, guide: (l.axis == .vertical ? .vertical : .horizontal, localPosition(l.axis, l.position)),
+                      rect: r, lines: l.lines.map { ($0.axis == .vertical ? .vertical : .horizontal, localPosition($0.axis, $0.position)) },
                       snapped: l.snapped, style: style)
-            let local = localPosition(l.axis, l.position)
-            let runs = [LabelRun(l.axis == .vertical ? "x " : "y ", .muted), LabelRun(format(local), .primary)]
-                + (showUnits ? [LabelRun(" pt", .muted)] : [])
+            var runs: [LabelRun] = []
+            if let x = l.x { runs += [LabelRun("x ", .muted), LabelRun(format(localPosition(.vertical, x)), .primary)] }
+            if let y = l.y { runs += [LabelRun(runs.isEmpty ? "y " : "  y ", .muted), LabelRun(format(localPosition(.horizontal, y)), .primary)] }
+            if showUnits { runs.append(LabelRun(" pt", .muted)) }
             let below = r.maxY + 16 + DesignTokens.Metrics.labelHeight / 2 <= bounds.maxY
             drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: r.midX, y: below ? r.maxY + 16 : r.minY - 16),
                       appearance: .dark, style: style)

@@ -379,13 +379,14 @@ public func loupeRect(cursor c: CGPoint, bounds: CGRect) -> CGRect {
 }
 
 /// A round magnifier showing the captured pixels around `focus`, one source
-/// pixel per square, with the guide being placed drawn through it.
+/// pixel per square, with the guide being placed (or the crosshair's two
+/// lines) drawn through it.
 ///
 /// - image: the display's captured frame (covers the view; `imageScale` pixels per point)
 /// - focus: the point to magnify, in the view's coordinates (flipped, points)
-/// - guide: the guide's axis and position in view coordinates, drawn across the loupe
+/// - lines: axis and position (view coordinates) of each line to draw across the loupe
 public func drawLoupe(in ctx: CGContext, image: CGImage, imageScale: Double, focus: CGPoint,
-                      rect: CGRect, guide: (axis: Axis, position: Double)?, snapped: Bool,
+                      rect: CGRect, lines: [(axis: Axis, position: Double)], snapped: Bool,
                       style: OverlayStyle) {
     let zoom = DesignTokens.Metrics.loupeZoom
     let ring = DesignTokens.Metrics.loupeRingWidth
@@ -420,8 +421,8 @@ public func drawLoupe(in ctx: CGContext, image: CGImage, imageScale: Double, foc
         ctx.restoreGState()
     }
 
-    // The guide through the loupe, at its magnified position.
-    if let g = guide {
+    // The lines through the loupe, at their magnified positions.
+    for g in lines {
         var s = style
         s.lineWidth = 1
         switch g.axis {

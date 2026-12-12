@@ -28,6 +28,8 @@ final class OverlayCoordinator {
     private(set) var model = OverlayModel()
     /// Label contrast per item, read once from the frame the item was measured on.
     private var labelLooks: [UUID: LabelAppearance] = [:]
+    /// The pointer currently shown, so it's only changed when it needs to be.
+    private var pointer: NSCursor?
 
     private let capture = DisplayCapture()
     private let watchdog: Watchdog
@@ -108,6 +110,7 @@ final class OverlayCoordinator {
         monitor = nil
         toastTimer?.invalidate()
         NSCursor.pop()
+        pointer = nil
         for panel in panels.values { panel.orderOut(nil) }
         panels = [:]
         frames = [:]     // a 5K frame is ~15 MB of luma; don't keep it
@@ -273,6 +276,7 @@ final class OverlayCoordinator {
     // MARK: render: model → each display's view
 
     private func render() {
+        updatePointer()
         let cursor = model.cursor
         for (id, panel) in panels {
             guard let frame = frames[id] else { continue }
@@ -280,7 +284,7 @@ final class OverlayCoordinator {
             let here = cursor.map(frame.display.contains) ?? false
 
             // crosshair replaces the live distance while ⇧ is held
-            view.crosshair = here && model.crosshair ? cursor : nil
+            view.crosshair = here ? model.crosshairAt?.point : nil
 
             // live distance
             if here, !model.crosshair, let r = model.distance {
@@ -305,7 +309,9 @@ final class OverlayCoordinator {
             }
             for g in model.guides where g.displayID == id {
                 scene.guides.append(.init(axis: g.axis, position: g.position,
-                                          state: model.selection == g.id ? .selected : .placed, snapPoint: nil))
+                                          state: model.selection == g.id ? .selected
+                                              : (model.hover == g.id || model.guideDrag?.id == g.id ? .hover : .placed),
+                                          snapPoint: nil))
             }
             if here, let p = model.guidePreview, let c = cursor {
                 let snap = p.kind == .free ? nil
@@ -326,7 +332,14 @@ final class OverlayCoordinator {
             // Loupe while placing a guide, centred on where the guide would land.
             if here, let p = model.guidePreview, let c = cursor {
                 let focus = p.axis == .vertical ? LogicalPoint(x: p.position, y: c.y) : LogicalPoint(x: c.x, y: p.position)
-                view.loupe = .init(cursor: c, focus: focus, axis: p.axis, position: p.position, snapped: p.kind != .free)
+                view.loupe = .init(cursor: c, focus: focus, lines: [.init(axis: p.axis, position: p.position)],
+                                   snapped: p.kind != .free,
+                                   x: p.axis == .vertical ? p.position : nil, y: p.axis == .horizontal ? p.position : nil)
+            } else if here, let ch = model.crosshairAt, let c = cursor {
+                view.loupe = .init(cursor: c, focus: ch.point,
+                                   lines: [.init(axis: .vertical, position: ch.x.position),
+                                           .init(axis: .horizontal, position: ch.y.position)],
+                                   snapped: ch.snapped, x: ch.x.position, y: ch.y.position)
             } else {
                 view.loupe = nil
             }
@@ -335,6 +348,21 @@ final class OverlayCoordinator {
             }
             view.scene = scene
         }
+    }
+
+    /// Over a guide a press would grab (or while dragging one): arrows along the
+    /// direction it moves. Everywhere else: the crosshair pointer.
+    private func updatePointer() {
+        let id = model.guideDrag?.id ?? model.hover
+        let wanted: NSCursor
+        if let id, let g = model.guides.first(where: { $0.id == id }) {
+            wanted = g.axis == .vertical ? .resizeLeftRight : .resizeUpDown
+        } else {
+            wanted = .crosshair
+        }
+        guard wanted !== pointer else { return }
+        wanted.set()
+        pointer = wanted
     }
 
     /// Auto contrast: read the pixels where a cursor label will sit.

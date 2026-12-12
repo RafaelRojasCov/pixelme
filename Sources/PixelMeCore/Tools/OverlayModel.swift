@@ -81,6 +81,16 @@ public enum OverlayEffect: Equatable, Sendable {
     case screenshot(areaID: UUID, save: Bool)
 }
 
+/// Where the crosshair's two lines are: each snaps on its own, like a guide.
+public struct CrosshairPoint: Equatable, Sendable {
+    /// The vertical line (x).
+    public var x: GuideSnapper.Result
+    /// The horizontal line (y).
+    public var y: GuideSnapper.Result
+    public var point: LogicalPoint { LogicalPoint(x: x.position, y: y.position) }
+    public var snapped: Bool { x.kind != .free || y.kind != .free }
+}
+
 /// A placed guide being dragged to a new position.
 public struct GuideDrag: Equatable, Sendable {
     public var id: UUID
@@ -101,6 +111,10 @@ public struct OverlayModel: Equatable, Sendable {
     public var guideDrag: GuideDrag?
     /// ⇧ held: crosshair lines through the cursor.
     public var crosshair = false
+    /// Where those lines are, snapped to nearby edges (nil when off).
+    public var crosshairAt: CrosshairPoint?
+    /// The guide a press would grab right now (the pointer shows arrows over it).
+    public var hover: UUID?
     public var cursor: LogicalPoint?
     /// Live distance under the cursor (measure mode, not dragging).
     public var distance: DistanceResult?
@@ -271,6 +285,7 @@ public struct OverlayModel: Equatable, Sendable {
 
         case .crosshair(let on):
             crosshair = on
+            refresh(pixels)
             return []
 
         case .screenshot(let save):
@@ -294,12 +309,24 @@ public struct OverlayModel: Equatable, Sendable {
     private mutating func refresh(_ pixels: PixelLookup) {
         distance = nil
         guidePreview = nil
+        crosshairAt = nil
+        hover = nil
         guard drag == nil, let p = cursor, let buffer = pixels(p) else { return }
+        var placingAxis: GuideAxis?
+        if case .guide(let a) = mode { placingAxis = a }
+        hover = guideHit(at: p, axis: placingAxis)?.id
+        let edges = EdgeScanner.distances(at: p, in: buffer, tolerance: tolerance)
+        if crosshair {
+            crosshairAt = CrosshairPoint(
+                x: GuideSnapper.snap(axis: .vertical, cursor: p, buffer: buffer, edges: edges, areas: areas, guides: guides),
+                y: GuideSnapper.snap(axis: .horizontal, cursor: p, buffer: buffer, edges: edges, areas: areas, guides: guides))
+        }
         switch mode {
         case .measure:
-            distance = EdgeScanner.distances(at: p, in: buffer, tolerance: tolerance)
+            distance = edges
         case .guide(let axis):
-            let edges = EdgeScanner.distances(at: p, in: buffer, tolerance: tolerance)
+            // Over a guide that a click would grab, show that, not a new guide.
+            guard hover == nil else { return }
             guidePreview = GuideSnapper.snap(axis: axis, cursor: p, buffer: buffer, edges: edges,
                                              areas: areas, guides: guides)
         }
