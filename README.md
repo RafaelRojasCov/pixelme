@@ -1,99 +1,89 @@
 # PixelMe
 
-A macOS menu-bar utility for pixel-perfect measurement on screen, inspired by the functional specification of PixelSnap 2. PixelMe lets designers and developers measure distances between any two elements on screen with sub-pixel accuracy, even across different applications.
+**Measure anything on your Mac's screen, to the pixel.** PixelMe lives in the menu bar: press a shortcut over any app and see distances, sizes and alignment instantly, with lines that snap to real edges.
 
-## Features
+![PixelMe measuring the free space inside a card and the gap between two cards](docs/images/measure.png)
 
-| Feature | Description |
-|---|---|
-| **Find Dimensions** | Activate with `⌘⇧D` – a crosshair cursor shows live width × height |
-| **Magnetic snapping** | Draw a selection rectangle and it snaps to the nearest object boundary |
-| **Freeze measurement** | `⌘⇧F` locks a translucent red overlay rectangle on screen |
-| **Guides** | Add horizontal/vertical guides; v2.6+ midpoint guide between two existing guides |
-| **Retina / HiDPI** | All coordinates are logical points; backing-scale factor is applied automatically |
-| **Design-tool zoom** | Bridges for Sketch (AppleScript), Figma, Adobe XD, Affinity (Accessibility API) |
-| **Clipboard export** | Copy measurements as plain text, CSS, SASS or JSON |
-| **Session restore** | Frozen rects and guides persist across app restarts |
-| **Dark Mode** | Dynamic contrast labels adapt to the pixel luminance underneath |
+## What it does
 
-## Architecture
+| | |
+| --- | --- |
+| ![An area snapped to a chart card, with handles and its size and ratio](docs/images/areas.png) | ![Guides on a window, the distance between them, and the loupe placing a guide on a button edge](docs/images/guides.png) |
+| **Areas that snap to objects.** Drag a rough box around something and it shrinks to the object's edges, soft shadows included. Move it, resize it from its handles (⇧ keeps proportions), copy its size. | **Guides.** Press G and click to place vertical or horizontal guides. They snap to the nearest edge, show the distance between them, and move by dragging. A loupe shows exactly where they land. |
+| ![The crosshair snapped to a chart bar's edge, with the loupe and the key tips card](docs/images/crosshair.png) | **Crosshair.** Hold ⇧ for lines across the whole screen that snap to nearby edges, with a loupe. Check at a glance what lines up with what. <br><br> **Key tips.** A small card in a corner shows the common keys for the tool you're using; ? hides it. |
 
-```
-PixelMe (macOS executable)
-├── AppDelegate           – Menu bar, global hotkeys, session lifecycle
-├── Overlay/
-│   └── OverlayWindowController – NSPanel at .screenSaver level; renders guides,
-│                                  frozen rects and live dimension labels
-├── Capture/
-│   └── RealtimeCaptureEngine   – CGDisplayCreateImage → grayscale buffer
-├── Integration/
-│   └── ZoomBridgeMacOS         – Per-app zoom level bridges (Sketch/Figma/XD/Affinity)
-├── Permissions/
-│   ├── PermissionsManager      – CGPreflightScreenCaptureAccess + AXIsProcessTrusted
-│   └── PermissionsOnboardingWindowController
-└── UI/
-    └── PreferencesWindowController – UserDefaults-backed preferences
+And also:
 
-PixelMeCore (cross-platform library, testable on Linux)
-├── Geometry/
-│   └── CoordinateTypes         – LogicalPoint, LogicalRect, Retina helpers
-├── Detection/
-│   ├── EdgeDetector            – Sobel gradient, edge map, projection helpers
-│   └── SnapEngine              – Magnetic snapping using edge-density projection
-├── Measurement/
-│   └── MeasurementEngine       – Ray-casting, gap calculation, zoom normalisation
-├── Export/
-│   └── ClipboardExporter       – Plain text / CSS / SASS / JSON formatters
-├── Guide/
-│   ├── GuideManager            – Add/remove/midpoint guides
-│   └── SessionStore            – JSON persistence for frozen rects and guides
-├── Integration/
-│   └── ZoomBridge              – Protocol + manager (platform-agnostic)
-├── Permissions/
-│   └── PermissionsTypes        – Permission type / status enums
-└── Capture/
-    └── ScreenCaptureProtocol   – ScreenCapturer protocol for testable injection
-```
+- **Live distances** from the pointer to the nearest edges in every direction, stopping at your guides and areas too. Press H or V to keep a line on screen.
+- **Edge tolerance** in five levels, from "any change is an edge" to **Ignore patterns**, which compares colour and looks past textured wallpapers, doodles, text and thin lines to find where a different area starts.
+- **Screenshots** of the selected area with its measurements: C copies, S saves (folder, margin and Retina-to-1x options in Settings).
+- **Stays with you:** measurements can remain on screen after closing (click-through) and come back the next time PixelMe opens.
+- **Fits your Mac:** labels switch between dark and light for contrast, colours are configurable, keys are shown as they appear on your keyboard layout, and you can list apps that keep the start shortcut for themselves.
+- **Private:** everything happens on your Mac. PixelMe makes no network requests.
 
-## Requirements
+## Keys
 
-- **macOS 13 (Ventura)** or later
-- Xcode 15+ / Swift 5.9+
-- Screen Recording permission (System Settings → Privacy & Security)
-- Accessibility permission (System Settings → Privacy & Security)
+Start or stop measuring from any app with **⌃⌥M** (change it in Settings → Shortcuts). While measuring:
 
-## Building
+| Key | Action |
+| --- | --- |
+| Move the pointer | Distances to the nearest edges |
+| Drag · right-drag or ⌘-drag | Draw an area that snaps to the object · exactly as drawn |
+| Hold Space or ⇧ while drawing | Move the box |
+| Drag inside / drag a handle | Move / resize the selected area (⇧ keeps proportions) |
+| G · Tab · Click | Guide tool · switch direction · place a guide |
+| Drag a guide | Move it; it snaps to the nearest edge |
+| Hold ⇧ | Crosshair with loupe |
+| H · V | Keep the horizontal · vertical line on screen |
+| [ · ] | Less · more edge tolerance (the keys right of P on your layout) |
+| ← → ↑ ↓ | Nudge the selection by 1 pt (⇧ for 10 pt) |
+| ⌘C | Copy the size |
+| C · S | Copy · save a picture of the selected area (hold ⌥ to flip the margin) |
+| ⌫ · ⌘⌫ | Delete the selection · clear everything |
+| ? | Hide or show the key tips |
+| Esc | Step back: drag, guide tool, selection, then close |
+
+The full list, with a search field, is in the menu bar: **Keyboard Shortcuts…**
+
+## Install and build
+
+Requires **macOS 14 or later** and the Swift toolchain that ships with Xcode 16 or later.
 
 ```bash
-# Build the macOS application
-swift build -c release
-
-# Run unit tests (PixelMeCore – cross-platform, runs on Linux CI too)
-swift test
+scripts/bundle-app.sh      # builds build/PixelMe.app
+open build/PixelMe.app
 ```
 
-## SPEC-Driven Development Reference
+PixelMe needs **Screen Recording** access (System Settings → Privacy & Security) to see what's on screen. macOS asks the first time you measure.
 
-This project was designed following the six-step specification outlined in the PixelSnap 2 technical analysis:
+> Builds made without a signing certificate are signed ad hoc, and macOS treats each rebuild as a new app: grant Screen Recording again after rebuilding (if PixelMe isn't listed, add `build/PixelMe.app` with **+**), then choose **Reopen PixelMe**.
 
-1. **App infrastructure** – `AppDelegate`, menu bar, global `NSEvent` monitors, permissions onboarding
-2. **Pixel capture engine** – `RealtimeCaptureEngine` (`CGDisplayCreateImage`), grayscale conversion
-3. **Snapping & measurement** – Sobel edge map, `SnapEngine` projection, `castRay` distance
-4. **UI overlay** – Transparent `NSPanel` at `.screenSaverWindow` level, adaptive labels
-5. **Design tool integration** – AppleScript bridge (Sketch), Accessibility API (Figma/XD/Affinity)
-6. **Export & clipboard** – CSS/SASS/JSON formatters, screenshot with configurable padding
+## Development
 
-## Coordinate system
-
-macOS uses *logical points* which map to 2 × 2 physical pixels on Retina displays.
-All public APIs accept and return logical coordinates unless explicitly stated otherwise:
-
+```bash
+swift build                                        # everything
+swift test                                         # the PixelMeCore test suite
+swift run PixelMeGallery replica/design/gallery.png  # every overlay element on light, dark and busy backgrounds
+swift run PixelMeShowcase docs/images              # the pictures in this README
 ```
-P_relative = P_global − Screen_origin   // multi-monitor offset
-U = P / Z                                // screen measurement → design units
-G(x,y) = √(fx² + fy²)                  // Sobel gradient magnitude
-```
+
+| Module | What's in it |
+| --- | --- |
+| `PixelMeCore` | Pure logic, no UI: edge scanning (brightness and colour), object and guide snapping, the overlay state machine, area geometry, saved session, design tokens. Fully unit-tested. |
+| `PixelMeUI` | Core Graphics drawing for every overlay element: lines, areas, handles, guides, labels, loupe, key tips. |
+| `PixelMe` | The app: menu bar, ScreenCaptureKit capture, overlay windows, settings, shortcuts, permissions. |
+| `PixelMeGallery`, `PixelMeShowcase` | Render the overlay elements to PNG, for design checks and documentation. |
+
+Design tokens live in `replica/design/tokens.json`; regenerate the Swift, CSS and Tailwind outputs with `python3 replica/design/gen_tokens.py`. Diagnostics go to `~/Library/Logs/PixelMe/PixelMe.log`.
 
 ## License
 
-MIT
+Copyright © 2026 Rafael Rojas
+
+PixelMe is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License** as published by the Free Software Foundation, either **version 3** of the License, or (at your option) **any later version**.
+
+PixelMe is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [GNU Affero General Public License](LICENSE) for more details.
+
+SPDX-License-Identifier: `AGPL-3.0-or-later`
+
+Third-party: [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts) by Sindre Sorhus, MIT License.

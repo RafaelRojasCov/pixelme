@@ -41,9 +41,8 @@ public final class PermissionsManager: PermissionsProvider {
     }
 
     private func requestScreenRecording() {
-        // Triggers the system permission dialog; the user may need to restart the app.
-        CGRequestScreenCaptureAccess()
-        // Also open System Settings for clarity
+        // Only the Settings pane: the system's own prompt already ran when access was
+        // first checked, and firing it again here opened a second window on top.
         openSystemSettingsPane(for: .screenRecording)
     }
 

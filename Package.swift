@@ -10,7 +10,8 @@ let package = Package(
         .executable(name: "PixelMe", targets: ["PixelMe"]),
         .library(name: "PixelMeCore", targets: ["PixelMeCore"]),
         .library(name: "PixelMeUI", targets: ["PixelMeUI"]),
-        .executable(name: "PixelMeGallery", targets: ["PixelMeGallery"])
+        .executable(name: "PixelMeGallery", targets: ["PixelMeGallery"]),
+        .executable(name: "PixelMeShowcase", targets: ["PixelMeShowcase"])
     ],
     dependencies: [
         // Global hotkeys via Carbon RegisterEventHotKey (no Accessibility permission) + recorder UI. MIT.
@@ -37,6 +38,12 @@ let package = Package(
             name: "PixelMeGallery",
             dependencies: ["PixelMeCore", "PixelMeUI"],
             path: "Sources/PixelMeGallery"
+        ),
+        // README pictures: `swift run PixelMeShowcase docs/images`
+        .executableTarget(
+            name: "PixelMeShowcase",
+            dependencies: ["PixelMeCore", "PixelMeUI"],
+            path: "Sources/PixelMeShowcase"
         ),
         .testTarget(
             name: "PixelMeTests",
