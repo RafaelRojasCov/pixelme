@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DiagnosticsLog.write("launched from \(Bundle.main.bundlePath)")
         overlay.restoreSession()
         Task { @MainActor in
-            if await !ScreenAccess.check() { showOnboarding() }
+            if await !ScreenAccess.check() { accessMissing() }
         }
     }
 
@@ -69,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Opening PixelMe again while it runs: show what it needs, or start measuring.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         Task { @MainActor in
-            if await ScreenAccess.check() { measureRequested() } else { showOnboarding() }
+            if await ScreenAccess.check() { measureRequested() } else { accessMissing() }
         }
         return false
     }
@@ -166,6 +166,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openOnboarding() { showOnboarding() }
 
+    /// Screen Recording is missing. Checking access already made macOS show its own
+    /// prompt, which it does once per app (each rebuild is a new app to it): that
+    /// time the system's window is enough. After that macOS stays quiet, so
+    /// PixelMe's window explains where to switch it on.
+    private func accessMissing() {
+        let key = "app.pixelme.systemPromptedBuild"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        if UserDefaults.standard.string(forKey: key) != build {
+            UserDefaults.standard.set(build, forKey: key)
+            DiagnosticsLog.write("screen access missing: leaving it to the system's prompt")
+            return
+        }
+        showOnboarding()
+    }
+
     private func showOnboarding() {
         let controller = PermissionsOnboardingWindowController(missingPermissions: [.screenRecording],
                                                                provider: permissions)
@@ -181,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showCaptureError(_ error: Error) {
         DiagnosticsLog.write("capture failed: \(error)")
         if case CaptureError.noPermission = error {
-            showOnboarding()
+            accessMissing()
             return
         }
         let alert = NSAlert()
