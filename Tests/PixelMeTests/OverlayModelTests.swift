@@ -39,13 +39,63 @@ final class ObjectSnapperTests: XCTestCase {
         XCTAssertNil(ObjectSnapper.snap(LogicalRect(x: 5, y: 5, width: 30, height: 30), in: frame(d1, nil), tolerance: .medium))
     }
 
-    func testToleranceDecidesWhetherShadowCounts() throws {
+    /// A card like a music-app tile: light top, darker bottom, and a wide soft
+    /// shadow (fades over 24 pt, offset 8 pt down) on a white page. The shadow
+    /// differs from the page by more than the tolerance near the card, but it
+    /// changes gradually; only the card has a sharp edge.
+    private func softShadowCard(_ display: DisplayInfo, card: (x: Int, y: Int, w: Int, h: Int)) -> LumaBuffer {
+        let s = Int(display.scale)
+        let w = Int(display.frame.size.width) * s, h = Int(display.frame.size.height) * s
+        var px = [UInt8](repeating: 255, count: w * h)
+        let cx0 = Double(card.x * s), cy0 = Double((card.y + 8) * s)          // shadow offset down
+        let cx1 = Double((card.x + card.w) * s), cy1 = Double((card.y + card.h + 8) * s)
+        let reach = Double(24 * s)
+        for y in 0..<h {
+            for x in 0..<w {
+                let dx = max(cx0 - Double(x), 0, Double(x) - cx1), dy = max(cy0 - Double(y), 0, Double(y) - cy1)
+                let d = (dx * dx + dy * dy).squareRoot()
+                if d < reach { px[y * w + x] = UInt8(255 - 30 * (1 - d / reach)) }   // 225 at the card, 255 at 24 pt
+            }
+        }
+        for y in (card.y * s)..<((card.y + card.h) * s) {
+            for x in (card.x * s)..<((card.x + card.w) * s) {
+                px[y * w + x] = y < (card.y + card.h / 2) * s ? 214 : 150          // light top, darker bottom
+            }
+        }
+        return LumaBuffer(width: w, height: h, pixels: px, display: display)
+    }
+
+    func testSoftShadowIsNotPartOfTheObject() throws {
+        let display = DisplayInfo(id: 3, frame: LogicalRect(x: 0, y: 0, width: 200, height: 160), scale: 2)
+        let buf = softShadowCard(display, card: (40, 30, 100, 80))
+        for tolerance in [Tolerance.low, .medium, .high] {
+            let r = try XCTUnwrap(ObjectSnapper.snap(LogicalRect(x: 20, y: 12, width: 140, height: 126), in: buf, tolerance: tolerance))
+            XCTAssertEqual(r, LogicalRect(x: 40, y: 30, width: 100, height: 80), "tolerance \(tolerance)")
+        }
+    }
+
+    /// A crisp 2 pt ring 10 levels off white: a faint border. Low tolerance keeps
+    /// it as part of the object; high tolerance looks past it.
+    func testToleranceDecidesWhetherAFaintBorderCounts() throws {
         let buf = frame(d1, (20, 10, 40, 30), shadow: 245)
         let box = LogicalRect(x: 5, y: 2, width: 80, height: 50)
-        XCTAssertEqual(try XCTUnwrap(ObjectSnapper.snap(box, in: buf, tolerance: .medium)),
+        XCTAssertEqual(try XCTUnwrap(ObjectSnapper.snap(box, in: buf, tolerance: .high)),
                        LogicalRect(x: 20, y: 10, width: 40, height: 30))
-        XCTAssertEqual(try XCTUnwrap(ObjectSnapper.snap(box, in: buf, tolerance: .zero)),
+        XCTAssertEqual(try XCTUnwrap(ObjectSnapper.snap(box, in: buf, tolerance: .low)),
                        LogicalRect(x: 18, y: 8, width: 44, height: 34))
+    }
+
+    func testSoftBlobWithoutEdgesFallsBackToDifference() throws {
+        let display = DisplayInfo(id: 4, frame: LogicalRect(x: 0, y: 0, width: 60, height: 60), scale: 1)
+        var px = [UInt8](repeating: 255, count: 60 * 60)
+        for y in 0..<60 { for x in 0..<60 {
+            let d = (Double((x - 30) * (x - 30) + (y - 30) * (y - 30))).squareRoot()
+            if d < 20 { px[y * 60 + x] = UInt8(255 - 3 * (20 - d)) }     // 3 levels per pixel: no sharp edge
+        } }
+        let buf = LumaBuffer(width: 60, height: 60, pixels: px, display: display)
+        let r = try XCTUnwrap(ObjectSnapper.snap(LogicalRect(x: 2, y: 2, width: 56, height: 56), in: buf, tolerance: .medium))
+        XCTAssertLessThan(r.size.width, 40)
+        XCTAssertGreaterThan(r.size.width, 20)
     }
 }
 

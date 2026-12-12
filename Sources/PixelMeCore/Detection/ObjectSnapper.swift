@@ -1,9 +1,15 @@
 /// The area tool's engine: shrink a roughly drawn box to the bounds of the
 /// object inside it.
 ///
-/// The background is the most common grey level on the box's border (whatever
-/// the user drew around). Every pixel inside that differs from it by more than
-/// the tolerance belongs to "the object"; the result is their bounding box.
+/// The object is wherever there is a sharp edge. A pixel counts when one of its
+/// neighbours differs from it by more than the edge step and that neighbour is
+/// nearer the background (the most common grey on the box's border), so the
+/// pixel is on the object's side of the edge. Soft shadows fade by a level or
+/// two per pixel and never count, however dark they get near the object.
+/// Tolerance sets how faint an edge may be and still count.
+///
+/// When nothing inside has a sharp edge (a blurred blob), it falls back to
+/// "everything that differs from the background by more than the tolerance".
 
 public enum ObjectSnapper {
 
@@ -19,21 +25,63 @@ public enum ObjectSnapper {
         guard x1 - x0 >= 3, y1 - y0 >= 3 else { return nil }
 
         let bg = Int(borderMode(buffer, x0: x0, y0: y0, x1: x1, y1: y1))
-        let t = tolerance.lumaThreshold
+        let box = edgeBounds(buffer, x0: x0, y0: y0, x1: x1, y1: y1, bg: bg, step: edgeStep(tolerance))
+            ?? differenceBounds(buffer, x0: x0, y0: y0, x1: x1, y1: y1, bg: bg, threshold: tolerance.lumaThreshold)
+        guard let (minX, minY, maxX, maxY) = box else { return nil }
+        let left = buffer.globalX(pixelBoundary: minX), right = buffer.globalX(pixelBoundary: maxX + 1)
+        let top = buffer.globalY(pixelBoundary: minY), bottom = buffer.globalY(pixelBoundary: maxY + 1)
+        return LogicalRect(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
+    /// Smallest jump between neighbouring pixels that counts as an edge.
+    static func edgeStep(_ t: Tolerance) -> Int {
+        switch t {
+        case .zero: return 0
+        case .low: return 4
+        case .medium: return 8
+        case .high: return 16
+        }
+    }
+
+    typealias Box = (minX: Int, minY: Int, maxX: Int, maxY: Int)
+
+    static func edgeBounds(_ b: LumaBuffer, x0: Int, y0: Int, x1: Int, y1: Int, bg: Int, step: Int) -> Box? {
         var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1
+        let px = b.pixels, row = b.bytesPerRow
         for y in y0..<y1 {
-            let row = y * buffer.bytesPerRow
-            for x in x0..<x1 where abs(Int(buffer.pixels[row + x]) - bg) > t {
+            for x in x0..<x1 {
+                let v = Int(px[y * row + x])
+                let dv = abs(v - bg)
+                guard dv > 0 else { continue }
+                var edge = false
+                func check(_ nx: Int, _ ny: Int) {
+                    guard !edge, nx >= 0, ny >= 0, nx < b.width, ny < b.height else { return }
+                    let n = Int(px[ny * row + nx])
+                    if abs(v - n) > step && abs(n - bg) < dv { edge = true }
+                }
+                check(x - 1, y); check(x + 1, y); check(x, y - 1); check(x, y + 1)
+                guard edge else { continue }
                 if x < minX { minX = x }
                 if x > maxX { maxX = x }
                 if y < minY { minY = y }
                 if y > maxY { maxY = y }
             }
         }
-        guard maxX >= 0 else { return nil }
-        let left = buffer.globalX(pixelBoundary: minX), right = buffer.globalX(pixelBoundary: maxX + 1)
-        let top = buffer.globalY(pixelBoundary: minY), bottom = buffer.globalY(pixelBoundary: maxY + 1)
-        return LogicalRect(x: left, y: top, width: right - left, height: bottom - top)
+        return maxX >= 0 ? (minX, minY, maxX, maxY) : nil
+    }
+
+    static func differenceBounds(_ b: LumaBuffer, x0: Int, y0: Int, x1: Int, y1: Int, bg: Int, threshold t: Int) -> Box? {
+        var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1
+        for y in y0..<y1 {
+            let row = y * b.bytesPerRow
+            for x in x0..<x1 where abs(Int(b.pixels[row + x]) - bg) > t {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+        return maxX >= 0 ? (minX, minY, maxX, maxY) : nil
     }
 
     /// Most common grey level along the box's four edges.
