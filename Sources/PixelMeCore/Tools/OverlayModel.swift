@@ -1,0 +1,284 @@
+/// Everything the measuring overlay knows, and how each input changes it.
+///
+/// A pure state machine: the app feeds it inputs (mouse, keys) plus a way to
+/// read pixels, and draws whatever state results. Effects the app must carry
+/// out (close the overlay, write the clipboard, show a toast) come back as a
+/// list. Action names follow the action catalogue in replica/architecture.md.
+
+import Foundation
+
+
+public struct MeasureArea: Identifiable, Equatable, Codable, Sendable {
+    public var id: UUID
+    public var displayID: UInt32
+    public var rect: LogicalRect
+    /// True when the box was shrunk to an object; false for a raw box.
+    public var snapped: Bool
+}
+
+public struct MeasureGuide: Identifiable, Equatable, Codable, Sendable {
+    public var id: UUID
+    public var displayID: UInt32
+    public var axis: GuideAxis
+    /// x for a vertical guide, y for a horizontal one (global points).
+    public var position: Double
+}
+
+/// A distance line kept on screen with H or V.
+public struct HeldDistance: Identifiable, Equatable, Codable, Sendable {
+    public var id: UUID
+    public var displayID: UInt32
+    /// `.horizontal` is a left-to-right line, `.vertical` a top-to-bottom one.
+    public var axis: GuideAxis
+    public var start: LogicalPoint
+    public var length: Double
+
+    public var end: LogicalPoint {
+        axis == .horizontal ? LogicalPoint(x: start.x + length, y: start.y)
+                            : LogicalPoint(x: start.x, y: start.y + length)
+    }
+}
+
+public enum OverlayMode: Equatable, Sendable {
+    case measure
+    case guide(GuideAxis)
+}
+
+public struct AreaDrag: Equatable, Sendable {
+    public var start: LogicalPoint
+    public var current: LogicalPoint
+    /// No snapping: right-drag, or ⌘ held at any point of the drag.
+    public var raw: Bool
+
+    public var rect: LogicalRect {
+        LogicalRect(x: min(start.x, current.x), y: min(start.y, current.y),
+                    width: abs(current.x - start.x), height: abs(current.y - start.y))
+    }
+}
+
+public enum OverlayInput: Sendable {
+    case move(LogicalPoint)
+    case press(LogicalPoint, raw: Bool)
+    case drag(LogicalPoint, raw: Bool)
+    case release(LogicalPoint, raw: Bool)
+    case holdHorizontal, holdVertical
+    case copy, delete, clearAll, escape
+    case guideTool, toggleGuideAxis
+    case toleranceUp, toleranceDown
+}
+
+public enum OverlayEffect: Equatable, Sendable {
+    case close
+    case copy(String)
+    case toast(String)
+    case toleranceChanged(Tolerance)
+}
+
+/// Reads the captured frame of whichever display a point is on.
+public typealias PixelLookup = (LogicalPoint) -> LumaBuffer?
+
+public struct OverlayModel: Equatable, Sendable {
+    public var areas: [MeasureArea] = []
+    public var guides: [MeasureGuide] = []
+    public var held: [HeldDistance] = []
+    public var selection: UUID?
+    public var mode: OverlayMode = .measure
+    public var drag: AreaDrag?
+    public var cursor: LogicalPoint?
+    /// Live distance under the cursor (measure mode, not dragging).
+    public var distance: DistanceResult?
+    /// Where a guide would land if placed now (guide mode).
+    public var guidePreview: GuideSnapper.Result?
+    public var tolerance: Tolerance
+
+    /// A press-and-release shorter than this (points) is a click, not a drag.
+    public static let clickSlop = 3.0
+
+    public init(tolerance: Tolerance = .medium) {
+        self.tolerance = tolerance
+    }
+
+    public var isEmpty: Bool { areas.isEmpty && guides.isEmpty && held.isEmpty }
+
+    // MARK: apply
+
+    @discardableResult
+    public mutating func apply(_ input: OverlayInput, pixels: PixelLookup) -> [OverlayEffect] {
+        switch input {
+        case .move(let p):
+            cursor = p
+            refresh(pixels)
+            return []
+
+        case .press(let p, let raw):
+            cursor = p
+            if case .guide = mode {
+                refresh(pixels) // place the guide where the click is, not where the last move was
+            }
+            if case .guide = mode, let preview = guidePreview {
+                let g = MeasureGuide(id: UUID(), displayID: preview.displayID, axis: preview.axis, position: preview.position)
+                guides.append(g)
+                selection = g.id
+                refresh(pixels)
+                return []
+            }
+            drag = AreaDrag(start: p, current: p, raw: raw)
+            distance = nil
+            return []
+
+        case .drag(let p, let raw):
+            cursor = p
+            guard var d = drag else { return [] }
+            d.current = p
+            d.raw = d.raw || raw
+            drag = d
+            return []
+
+        case .release(let p, let raw):
+            cursor = p
+            guard var d = drag else { refresh(pixels); return [] }
+            d.current = p
+            d.raw = d.raw || raw
+            drag = nil
+            let r = d.rect
+            if r.size.width < Self.clickSlop && r.size.height < Self.clickSlop {
+                selection = hit(at: p)
+            } else if let buffer = pixels(LogicalPoint(x: r.midX, y: r.midY)) {
+                var rect = r, snapped = false
+                if !d.raw, let s = ObjectSnapper.snap(r, in: buffer, tolerance: tolerance) {
+                    rect = s
+                    snapped = true
+                }
+                let area = MeasureArea(id: UUID(), displayID: buffer.display.id, rect: rect, snapped: snapped)
+                areas.append(area)
+                selection = area.id
+            }
+            refresh(pixels)
+            return []
+
+        case .holdHorizontal, .holdVertical:
+            guard let r = distance, let buffer = cursor.flatMap(pixels) else { return [] }
+            let axis: GuideAxis = (input == .holdHorizontal) ? .horizontal : .vertical
+            let h = axis == .horizontal
+                ? HeldDistance(id: UUID(), displayID: buffer.display.id, axis: .horizontal,
+                               start: LogicalPoint(x: r.left, y: r.cursor.y), length: r.width)
+                : HeldDistance(id: UUID(), displayID: buffer.display.id, axis: .vertical,
+                               start: LogicalPoint(x: r.cursor.x, y: r.top), length: r.height)
+            held.append(h)
+            return []
+
+        case .copy:
+            guard let text = copyText() else { return [] }
+            return [.copy(text), .toast("Copied \(text)")]
+
+        case .delete:
+            guard let id = selection else { return [] }
+            areas.removeAll { $0.id == id }
+            guides.removeAll { $0.id == id }
+            held.removeAll { $0.id == id }
+            selection = nil
+            refresh(pixels)
+            return []
+
+        case .clearAll:
+            let had = !isEmpty
+            areas = []; guides = []; held = []; selection = nil
+            refresh(pixels)
+            return had ? [.toast("Cleared")] : []
+
+        case .escape:
+            // Layered: drag → guide tool → selection → close.
+            if drag != nil {
+                drag = nil
+                refresh(pixels)
+                return []
+            }
+            if case .guide = mode {
+                mode = .measure
+                refresh(pixels)
+                return []
+            }
+            if selection != nil {
+                selection = nil
+                return []
+            }
+            return [.close]
+
+        case .guideTool:
+            if case .guide = mode { mode = .measure } else { mode = .guide(.vertical) }
+            refresh(pixels)
+            return []
+
+        case .toggleGuideAxis:
+            guard case .guide(let axis) = mode else { return [] }
+            mode = .guide(axis == .vertical ? .horizontal : .vertical)
+            refresh(pixels)
+            return []
+
+        case .toleranceUp, .toleranceDown:
+            let t = input == .toleranceUp ? tolerance.raised : tolerance.lowered
+            guard t != tolerance else { return [.toast("Tolerance: \(t.label)")] }
+            tolerance = t
+            refresh(pixels)
+            return [.toleranceChanged(t), .toast("Tolerance: \(t.label)")]
+        }
+    }
+
+    // MARK: helpers
+
+    /// Recompute what depends on the cursor: live distance or guide preview.
+    private mutating func refresh(_ pixels: PixelLookup) {
+        distance = nil
+        guidePreview = nil
+        guard drag == nil, let p = cursor, let buffer = pixels(p) else { return }
+        switch mode {
+        case .measure:
+            distance = EdgeScanner.distances(at: p, in: buffer, tolerance: tolerance)
+        case .guide(let axis):
+            let edges = EdgeScanner.distances(at: p, in: buffer, tolerance: tolerance)
+            guidePreview = GuideSnapper.snap(axis: axis, cursor: p, buffer: buffer, edges: edges,
+                                             areas: areas, guides: guides)
+        }
+    }
+
+    /// Topmost item under a click: areas (last drawn first), then guides within 4 pt.
+    private func hit(at p: LogicalPoint) -> UUID? {
+        if let a = areas.last(where: { $0.rect.contains(p) }) { return a.id }
+        let near = guides.filter { abs(($0.axis == .vertical ? p.x : p.y) - $0.position) <= 4 }
+        return near.last?.id
+    }
+
+    private func copyText() -> String? {
+        if let id = selection, let a = areas.first(where: { $0.id == id }) {
+            return "\(MeasureFormat.points(a.rect.size.width)) × \(MeasureFormat.points(a.rect.size.height))"
+        }
+        if let r = distance {
+            return "\(MeasureFormat.points(r.width)) × \(MeasureFormat.points(r.height))"
+        }
+        return nil
+    }
+}
+
+extension OverlayInput: Equatable {}
+
+public extension Tolerance {
+    var label: String {
+        switch self {
+        case .zero: return "zero"
+        case .low: return "low"
+        case .medium: return "medium"
+        case .high: return "high"
+        }
+    }
+}
+
+/// Numbers as PixelMe shows them: "128", "128.5", never "128.0".
+public enum MeasureFormat {
+    public static func points(_ v: Double) -> String {
+        let r = (v * 10).rounded() / 10
+        if r == r.rounded() { return String(Int(r)) }
+        let whole = Int(r.rounded(.towardZero))
+        let tenth = Int((abs(r - Double(whole)) * 10).rounded())
+        return "\(r < 0 && whole == 0 ? "-" : "")\(whole).\(tenth)"
+    }
+}
