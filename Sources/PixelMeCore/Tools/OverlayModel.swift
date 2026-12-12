@@ -49,6 +49,8 @@ public struct AreaDrag: Equatable, Sendable {
     public var current: LogicalPoint
     /// No snapping: right-drag, or ⌘ held at any point of the drag.
     public var raw: Bool
+    /// Space or ⇧ held: the whole box follows the pointer instead of growing.
+    public var moving = false
 
     public var rect: LogicalRect {
         LogicalRect(x: min(start.x, current.x), y: min(start.y, current.y),
@@ -67,8 +69,10 @@ public enum OverlayInput: Sendable {
     case toleranceUp, toleranceDown
     /// Arrow keys: move the selected guide or area (points).
     case nudge(dx: Double, dy: Double)
-    /// Hold ⇧: full-screen crosshair through the cursor.
-    case crosshair(Bool)
+    /// ⇧ pressed or released: crosshair when idle, keep ratio while resizing, move while drawing.
+    case shift(Bool)
+    /// Space pressed or released: move the box being drawn.
+    case space(Bool)
     /// C copies, S saves a picture of the selected area with its measurements.
     case screenshot(save: Bool)
 }
@@ -91,6 +95,20 @@ public struct CrosshairPoint: Equatable, Sendable {
     public var snapped: Bool { x.kind != .free || y.kind != .free }
 }
 
+/// The selected area being moved or resized.
+public struct AreaEdit: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case move, resize(AreaHandle) }
+    public var id: UUID
+    public var kind: Kind
+    public var start: LogicalPoint
+    /// Where the area was before, for Esc.
+    public var original: LogicalRect
+    public var originalSnapped: Bool
+}
+
+/// What a press would do on the selected area, for the pointer.
+public enum AreaHover: Equatable, Sendable { case move, resize(AreaHandle) }
+
 /// A placed guide being dragged to a new position.
 public struct GuideDrag: Equatable, Sendable {
     public var id: UUID
@@ -109,12 +127,17 @@ public struct OverlayModel: Equatable, Sendable {
     public var mode: OverlayMode = .measure
     public var drag: AreaDrag?
     public var guideDrag: GuideDrag?
-    /// ⇧ held: crosshair lines through the cursor.
-    public var crosshair = false
+    public var areaEdit: AreaEdit?
+    public var shift = false
+    public var space = false
+    /// ⇧ held while nothing is being dragged: crosshair lines through the cursor.
+    public var crosshair: Bool { shift && drag == nil && guideDrag == nil && areaEdit == nil }
     /// Where those lines are, snapped to nearby edges (nil when off).
     public var crosshairAt: CrosshairPoint?
     /// The guide a press would grab right now (the pointer shows arrows over it).
     public var hover: UUID?
+    /// What a press on the selected area would do right now.
+    public var hoverArea: AreaHover?
     public var cursor: LogicalPoint?
     /// Live distance under the cursor (measure mode, not dragging).
     public var distance: DistanceResult?
@@ -164,7 +187,17 @@ public struct OverlayModel: Equatable, Sendable {
                 refresh(pixels)
                 return []
             }
-            drag = AreaDrag(start: p, current: p, raw: raw)
+            // The selected area: a handle resizes it, inside moves it.
+            if let id = selection, let a = areas.first(where: { $0.id == id }) {
+                let kind: AreaEdit.Kind? = AreaGeometry.handle(at: p, of: a.rect).map { .resize($0) }
+                    ?? (a.rect.contains(p) ? .move : nil)
+                if let kind {
+                    areaEdit = AreaEdit(id: id, kind: kind, start: p, original: a.rect, originalSnapped: a.snapped)
+                    distance = nil
+                    return []
+                }
+            }
+            drag = AreaDrag(start: p, current: p, raw: raw, moving: space || shift)
             distance = nil
             return []
 
@@ -174,7 +207,15 @@ public struct OverlayModel: Equatable, Sendable {
                 moveGuide(gd.id, to: p, pixels: pixels)
                 return []
             }
+            if let e = areaEdit {
+                editArea(e, to: p)
+                return []
+            }
             guard var d = drag else { return [] }
+            if d.moving {
+                d.start.x += p.x - d.current.x
+                d.start.y += p.y - d.current.y
+            }
             d.current = p
             d.raw = d.raw || raw
             drag = d
@@ -188,7 +229,17 @@ public struct OverlayModel: Equatable, Sendable {
                 refresh(pixels)
                 return []
             }
+            if let e = areaEdit {
+                editArea(e, to: p)
+                areaEdit = nil
+                refresh(pixels)
+                return []
+            }
             guard var d = drag else { refresh(pixels); return [] }
+            if d.moving {
+                d.start.x += p.x - d.current.x
+                d.start.y += p.y - d.current.y
+            }
             d.current = p
             d.raw = d.raw || raw
             drag = nil
@@ -240,6 +291,15 @@ public struct OverlayModel: Equatable, Sendable {
 
         case .escape:
             // Layered: drag → guide tool → selection → close.
+            if let e = areaEdit {
+                if let i = areas.firstIndex(where: { $0.id == e.id }) {
+                    areas[i].rect = e.original
+                    areas[i].snapped = e.originalSnapped
+                }
+                areaEdit = nil
+                refresh(pixels)
+                return []
+            }
             if let gd = guideDrag {
                 if let i = guides.firstIndex(where: { $0.id == gd.id }) { guides[i].position = gd.original }
                 guideDrag = nil
@@ -283,9 +343,16 @@ public struct OverlayModel: Equatable, Sendable {
             }
             return []
 
-        case .crosshair(let on):
-            crosshair = on
+        case .shift(let on):
+            shift = on
+            drag?.moving = on || space
+            if let e = areaEdit, let p = cursor { editArea(e, to: p) }   // ratio lock follows ⇧ at once
             refresh(pixels)
+            return []
+
+        case .space(let on):
+            space = on
+            drag?.moving = on || shift
             return []
 
         case .screenshot(let save):
@@ -311,10 +378,15 @@ public struct OverlayModel: Equatable, Sendable {
         guidePreview = nil
         crosshairAt = nil
         hover = nil
-        guard drag == nil, let p = cursor, let buffer = pixels(p) else { return }
+        hoverArea = nil
+        guard drag == nil, areaEdit == nil, let p = cursor, let buffer = pixels(p) else { return }
         var placingAxis: GuideAxis?
         if case .guide(let a) = mode { placingAxis = a }
         hover = guideHit(at: p, axis: placingAxis)?.id
+        hoverArea = nil
+        if hover == nil, placingAxis == nil, let id = selection, let a = areas.first(where: { $0.id == id }) {
+            hoverArea = AreaGeometry.handle(at: p, of: a.rect).map { .resize($0) } ?? (a.rect.contains(p) ? .move : nil)
+        }
         let edges = EdgeScanner.distances(at: p, in: buffer, tolerance: tolerance)
         if crosshair {
             crosshairAt = CrosshairPoint(
@@ -329,6 +401,20 @@ public struct OverlayModel: Equatable, Sendable {
             guard hover == nil else { return }
             guidePreview = GuideSnapper.snap(axis: axis, cursor: p, buffer: buffer, edges: edges,
                                              areas: areas, guides: guides)
+        }
+    }
+
+    private mutating func editArea(_ e: AreaEdit, to p: LogicalPoint) {
+        guard let i = areas.firstIndex(where: { $0.id == e.id }) else { return }
+        switch e.kind {
+        case .move:
+            areas[i].rect.origin = LogicalPoint(x: e.original.minX + p.x - e.start.x, y: e.original.minY + p.y - e.start.y)
+        case .resize(let h):
+            // Keep the grab offset, so the edge doesn't jump to the pointer.
+            let anchor = AreaGeometry.handles(for: e.original).first { $0.handle == h }?.at ?? e.start
+            let target = LogicalPoint(x: anchor.x + p.x - e.start.x, y: anchor.y + p.y - e.start.y)
+            areas[i].rect = AreaGeometry.resize(e.original, handle: h, to: target, keepRatio: shift)
+            areas[i].snapped = false
         }
     }
 

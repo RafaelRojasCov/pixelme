@@ -152,7 +152,7 @@ final class OverlayCoordinator {
             send(.release(p, raw: true))
         case .flagsChanged:
             let shift = event.modifierFlags.contains(.shift)
-            if shift != model.crosshair { send(.crosshair(shift)) }
+            if shift != model.shift { send(.shift(shift)) }
         case .keyDown:
             if let input = input(for: event) { send(input) }
             // every other key is swallowed: typing must not leak into other apps

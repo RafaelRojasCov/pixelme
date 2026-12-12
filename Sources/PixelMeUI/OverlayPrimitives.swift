@@ -148,10 +148,9 @@ public func drawArea(in ctx: CGContext, rect: CGRect, state: AreaState, style: O
 
 public func drawHandles(in ctx: CGContext, rect r: CGRect, style: OverlayStyle) {
     let s = DesignTokens.Metrics.handleSize
-    var points = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
-                  CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)]
-    if r.width >= 24 { points += [CGPoint(x: r.midX, y: r.minY), CGPoint(x: r.midX, y: r.maxY)] }
-    if r.height >= 24 { points += [CGPoint(x: r.minX, y: r.midY), CGPoint(x: r.maxX, y: r.midY)] }
+    // Same rule as hit-testing in OverlayModel (AreaGeometry).
+    let points = AreaGeometry.handles(for: LogicalRect(x: r.minX, y: r.minY, width: r.width, height: r.height))
+        .map { CGPoint(x: $0.at.x, y: $0.at.y) }
     ctx.saveGState()
     for p in points {
         let box = CGRect(x: p.x - s / 2, y: p.y - s / 2, width: s, height: s)

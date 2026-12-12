@@ -317,14 +317,14 @@ final class OverlayModelTests: XCTestCase {
     func testCrosshairFollowsShiftAndSnapsEachLine() throws {
         var m = OverlayModel()
         m.apply(.move(pt(63, 25)), pixels: pixels)                      // 3 pt right of the rectangle's right edge
-        m.apply(.crosshair(true), pixels: pixels)
+        m.apply(.shift(true), pixels: pixels)
         let c = try XCTUnwrap(m.crosshairAt)
         XCTAssertEqual(c.x.position, 60)
         XCTAssertEqual(c.x.kind, .edge)
         XCTAssertEqual(c.y.position, 25, "no edge near y 25: that line stays on the pointer")
         XCTAssertEqual(c.y.kind, .free)
         XCTAssertTrue(c.snapped)
-        m.apply(.crosshair(false), pixels: pixels)
+        m.apply(.shift(false), pixels: pixels)
         XCTAssertNil(m.crosshairAt)
     }
 
@@ -344,6 +344,64 @@ final class OverlayModelTests: XCTestCase {
         XCTAssertEqual(m.hover, id, "measuring: any guide is grabbable")
         m.apply(.move(pt(70, 30)), pixels: pixels)
         XCTAssertNil(m.hover)
+    }
+
+    func testDragInsideTheSelectedAreaMovesIt() {
+        var m = OverlayModel()
+        drawArea(&m, from: pt(8, 3), to: pt(80, 55))                    // snaps to (20,10,40,30), selected
+        m.apply(.move(pt(40, 25)), pixels: pixels)
+        XCTAssertEqual(m.hoverArea, .move)
+        m.apply(.press(pt(40, 25), raw: false), pixels: pixels)
+        m.apply(.drag(pt(45, 28), raw: false), pixels: pixels)
+        m.apply(.release(pt(45, 28), raw: false), pixels: pixels)
+        XCTAssertEqual(m.areas.count, 1, "moving doesn't draw a new area")
+        XCTAssertEqual(m.areas[0].rect, LogicalRect(x: 25, y: 13, width: 40, height: 30))
+    }
+
+    func testHandleResizesAndShiftKeepsRatio() {
+        var m = OverlayModel()
+        drawArea(&m, from: pt(8, 3), to: pt(80, 55))                    // (20,10,40,30)
+        m.apply(.move(pt(61, 41)), pixels: pixels)
+        XCTAssertEqual(m.hoverArea, .resize(.bottomRight))
+        m.apply(.press(pt(61, 41), raw: false), pixels: pixels)         // 1 pt off the corner
+        m.apply(.drag(pt(81, 46), raw: false), pixels: pixels)
+        XCTAssertEqual(m.areas[0].rect, LogicalRect(x: 20, y: 10, width: 60, height: 35), "the grab offset is kept")
+        XCTAssertFalse(m.areas[0].snapped)
+        m.apply(.shift(true), pixels: pixels)
+        XCTAssertFalse(m.crosshair, "⇧ while resizing locks the ratio, no crosshair")
+        XCTAssertEqual(m.areas[0].rect.size.width / m.areas[0].rect.size.height, 4.0 / 3.0, accuracy: 1e-9)
+        m.apply(.release(pt(81, 46), raw: false), pixels: pixels)
+        m.apply(.shift(false), pixels: pixels)
+        XCTAssertNil(m.areaEdit)
+    }
+
+    func testEscapeDuringAnAreaEditPutsItBack() {
+        var m = OverlayModel()
+        drawArea(&m, from: pt(8, 3), to: pt(80, 55))
+        m.apply(.press(pt(40, 25), raw: false), pixels: pixels)
+        m.apply(.drag(pt(70, 50), raw: false), pixels: pixels)
+        XCTAssertEqual(m.apply(.escape, pixels: pixels), [])
+        XCTAssertEqual(m.areas[0].rect, LogicalRect(x: 20, y: 10, width: 40, height: 30))
+        XCTAssertTrue(m.areas[0].snapped)
+    }
+
+    func testSpaceWhileDrawingMovesTheBox() throws {
+        var m = OverlayModel()
+        m.apply(.press(pt(2, 2), raw: true), pixels: pixels)
+        m.apply(.drag(pt(12, 12), raw: true), pixels: pixels)            // 10 × 10 so far
+        m.apply(.space(true), pixels: pixels)
+        m.apply(.drag(pt(32, 17), raw: true), pixels: pixels)            // whole box moves by (20, 5)
+        m.apply(.space(false), pixels: pixels)
+        m.apply(.drag(pt(37, 17), raw: true), pixels: pixels)            // grows again
+        m.apply(.release(pt(37, 17), raw: true), pixels: pixels)
+        XCTAssertEqual(try XCTUnwrap(m.areas.first).rect, LogicalRect(x: 22, y: 7, width: 15, height: 10))
+    }
+
+    func testPressOutsideTheSelectedAreaStillDrawsANewOne() {
+        var m = OverlayModel()
+        drawArea(&m, from: pt(8, 3), to: pt(80, 55))
+        drawArea(&m, from: pt(70, 45), to: pt(95, 58))
+        XCTAssertEqual(m.areas.count, 2)
     }
 
     func testFormatting() {
