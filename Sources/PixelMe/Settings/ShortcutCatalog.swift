@@ -50,6 +50,9 @@ enum ShortcutCatalog {
             ShortcutGroup(title: "Areas", items: [
                 Shortcut(action: "Draw an area that shrinks to the object inside", keys: ["Drag"]),
                 Shortcut(action: "Draw an area exactly as drawn", keys: ["Right-drag", "⌘-drag"]),
+                Shortcut(action: "Move the box while drawing it", keys: ["Hold Space", "Hold ⇧"]),
+                Shortcut(action: "Move the selected area", keys: ["Drag inside it"]),
+                Shortcut(action: "Resize the selected area (⇧ keeps its proportions)", keys: ["Drag a handle"]),
                 Shortcut(action: "Select an area or guide", keys: ["Click"]),
                 Shortcut(action: "Copy the selected area's size", keys: ["⌘C"]),
                 Shortcut(action: "Delete the selected item", keys: ["⌫"]),
@@ -68,7 +71,8 @@ enum ShortcutCatalog {
             ]),
             ShortcutGroup(title: "Screenshots", items: [
                 Shortcut(action: "Copy a picture of the selected area with its measurements", keys: [k(KeyCode.c, "C")]),
-                Shortcut(action: "Save that picture to the Desktop", keys: [k(KeyCode.s, "S")]),
+                Shortcut(action: "Save that picture (folder in Settings → Screenshots)", keys: [k(KeyCode.s, "S")]),
+                Shortcut(action: "Margin the other way for one picture; the outline shows it", keys: ["Hold ⌥"]),
             ]),
             ShortcutGroup(title: "Clear and close", items: [
                 Shortcut(action: "Clear everything measured", keys: ["⌘⌫"]),
