@@ -13,7 +13,7 @@ import KeyboardShortcuts
 enum KeyCode {
     static let escape: UInt16 = 53, c: UInt16 = 8, delete: UInt16 = 51, forwardDelete: UInt16 = 117
     static let h: UInt16 = 4, v: UInt16 = 9, g: UInt16 = 5, s: UInt16 = 1, tab: UInt16 = 48
-    static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
+    static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126, space: UInt16 = 49
     static let toleranceDown: UInt16 = 33, toleranceUp: UInt16 = 30   // [ and ] on a US keyboard
 }
 

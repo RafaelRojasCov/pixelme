@@ -55,6 +55,8 @@ final class OverlayView: NSView {
         var rect: LogicalRect
         var state: AreaState
         var label: LabelAppearance?   // nil: no label
+        var ratio: String? = nil      // shown after the size when the setting is on
+        var indicators = false        // width / height ticks along the top and left
     }
 
     struct GuideItem: Equatable {
@@ -104,6 +106,8 @@ final class OverlayView: NSView {
 
     let display: DisplayInfo
     var showUnits = true
+    var measureColor = DesignTokens.Overlay.measure
+    var guideColor = DesignTokens.Overlay.guide
 
     var distance: Distance? { didSet { if distance != oldValue { invalidateLive() } } }
     var toast: Toast? { didSet { if toast != oldValue { invalidateLive() } } }
@@ -206,9 +210,9 @@ final class OverlayView: NSView {
     }
 
     /// Where an area's size label goes: centred under it, or above it near the bottom edge.
-    func areaLabelRect(_ a: LogicalRect) -> CGRect {
+    func areaLabelRect(_ a: LogicalRect, ratio: String? = nil) -> CGRect {
         let r = local(a)
-        let s = labelSize(runs: labelRuns(a.size.width, a.size.height))
+        let s = labelSize(runs: sizeRuns(width: a.size.width, height: a.size.height, units: showUnits, ratio: ratio))
         var y = r.maxY + 8
         if y + s.height > bounds.maxY - DesignTokens.Metrics.edgeMargin { y = r.minY - 8 - s.height }
         return CGRect(x: r.midX - s.width / 2, y: y, width: s.width, height: s.height)
@@ -240,6 +244,9 @@ final class OverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         var style = OverlayStyle()
+        style.measure = measureColor
+        style.crosshair = measureColor
+        style.guide = guideColor
         style.scale = window.map { Double($0.backingScaleFactor) } ?? display.scale
         style.increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         style.reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
@@ -247,6 +254,9 @@ final class OverlayView: NSView {
         // fills and outlines
         for a in scene.areas {
             drawArea(in: ctx, rect: local(a.rect), state: a.state, style: style)
+        }
+        for a in scene.areas where a.indicators {
+            drawSizeIndicators(in: ctx, rect: local(a.rect), style: style)
         }
         // guides
         for g in scene.guides {
@@ -294,8 +304,8 @@ final class OverlayView: NSView {
         }
         for a in scene.areas {
             guard let appearance = a.label else { continue }
-            let runs = labelRuns(a.rect.size.width, a.rect.size.height)
-            let lr = areaLabelRect(a.rect)
+            let runs = sizeRuns(width: a.rect.size.width, height: a.rect.size.height, units: showUnits, ratio: a.ratio)
+            let lr = areaLabelRect(a.rect, ratio: a.ratio)
             drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: lr.midX, y: lr.midY), appearance: appearance,
                       style: style, selected: a.state == .selected)
         }

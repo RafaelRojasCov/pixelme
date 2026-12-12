@@ -11,10 +11,6 @@ import SwiftUI
 
 enum SettingsTab: Hashable { case general, shortcuts }
 
-enum PrefKey {
-    static let tolerance = "app.pixelme.tolerance"
-    static let showUnits = "app.pixelme.showUnits"
-}
 
 @MainActor
 final class SettingsWindowController: NSWindowController {

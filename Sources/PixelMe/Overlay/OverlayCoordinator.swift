@@ -30,6 +30,8 @@ final class OverlayCoordinator {
     private var labelLooks: [UUID: LabelAppearance] = [:]
     /// The pointer currently shown, so it's only changed when it needs to be.
     private var pointer: NSCursor?
+    /// Settings, read each time the overlay opens.
+    private(set) var prefs = Prefs.current
 
     private let capture = DisplayCapture()
     private let watchdog: Watchdog
@@ -54,6 +56,7 @@ final class OverlayCoordinator {
     func activate() {
         guard !isActive, !isActivating else { return }
         isActivating = true
+        prefs = Prefs.current
         generation += 1
         let gen = generation
         let screens = NSScreen.screens
@@ -80,7 +83,9 @@ final class OverlayCoordinator {
         for screen in screens {
             guard let frame = frames[screen.displayID] else { continue }
             let panel = OverlayPanel(screen: screen, display: frame.display)
-            panel.overlayView.showUnits = UserDefaults.standard.object(forKey: PrefKey.showUnits) as? Bool ?? true
+            panel.overlayView.showUnits = prefs.showUnits
+            panel.overlayView.measureColor = prefs.measureColor
+            panel.overlayView.guideColor = prefs.guideColor
             panel.overlayView.image = images[screen.displayID]
             panel.orderFrontRegardless()
             panels[screen.displayID] = panel
@@ -89,7 +94,7 @@ final class OverlayCoordinator {
         watchdog.arm()
         model.tolerance = tolerance
         monitor = NSEvent.addLocalMonitorForEvents(matching: [
-            .mouseMoved, .keyDown, .flagsChanged,
+            .mouseMoved, .keyDown, .keyUp, .flagsChanged,
             .leftMouseDown, .leftMouseDragged, .leftMouseUp,
             .rightMouseDown, .rightMouseDragged, .rightMouseUp,
         ]) { [weak self] event in
@@ -153,7 +158,13 @@ final class OverlayCoordinator {
         case .flagsChanged:
             let shift = event.modifierFlags.contains(.shift)
             if shift != model.shift { send(.shift(shift)) }
+        case .keyUp:
+            if event.keyCode == KeyCode.space { send(.space(false)) }
         case .keyDown:
+            if event.keyCode == KeyCode.space {
+                if !event.isARepeat { send(.space(true)) }
+                return nil
+            }
             if let input = input(for: event) { send(input) }
             // every other key is swallowed: typing must not leak into other apps
         default:
@@ -299,13 +310,17 @@ final class OverlayCoordinator {
             var scene = OverlayView.Scene()
             for a in model.areas where a.displayID == id {
                 let selected = model.selection == a.id
+                let editing = model.areaEdit?.id == a.id
                 scene.areas.append(.init(rect: a.rect,
                                          state: selected ? .selected : (a.snapped ? .snapped : .raw),
-                                         label: selected ? labelLook(a.id, for: a.rect, in: frame) : nil))
+                                         label: selected ? (editing ? look(below: a.rect, in: frame) : labelLook(a.id, for: a.rect, in: frame)) : nil,
+                                         ratio: ratio(a.rect),
+                                         indicators: prefs.showSizeIndicators && selected))
             }
             if here, let d = model.drag {
                 scene.areas.append(.init(rect: d.rect, state: .dragging,
-                                         label: look(below: d.rect, in: frame)))
+                                         label: look(below: d.rect, in: frame),
+                                         ratio: ratio(d.rect), indicators: prefs.showSizeIndicators))
             }
             for g in model.guides where g.displayID == id {
                 scene.guides.append(.init(axis: g.axis, position: g.position,
@@ -324,6 +339,13 @@ final class OverlayCoordinator {
                 for gap in GuideSnapper.gaps(model.guides, axis: axis, displayID: id) {
                     scene.gaps.append(.init(axis: axis, from: gap.from, to: gap.to, cross: cross, appearance: .dark))
                 }
+            }
+            // A selected guide: its distance to both screen edges.
+            if let sel = model.selection, let g = model.guides.first(where: { $0.id == sel && $0.displayID == id }) {
+                let f = frame.display.frame
+                let (lo, hi, cross) = g.axis == .vertical ? (f.minX, f.maxX, f.minY + 100) : (f.minY, f.maxY, f.minX + 140)
+                if g.position > lo { scene.gaps.append(.init(axis: g.axis, from: lo, to: g.position, cross: cross, appearance: .dark)) }
+                if g.position < hi { scene.gaps.append(.init(axis: g.axis, from: g.position, to: hi, cross: cross, appearance: .dark)) }
             }
             for h in model.held where h.displayID == id {
                 let mid = LogicalPoint(x: (h.start.x + h.end.x) / 2, y: (h.start.y + h.end.y) / 2)
@@ -357,6 +379,16 @@ final class OverlayCoordinator {
         let wanted: NSCursor
         if let id, let g = model.guides.first(where: { $0.id == id }) {
             wanted = g.axis == .vertical ? .resizeLeftRight : .resizeUpDown
+        } else if let e = model.areaEdit {
+            switch e.kind {
+            case .move: wanted = .closedHand
+            case .resize(let h): wanted = resizePointer(h)
+            }
+        } else if let h = model.hoverArea {
+            switch h {
+            case .move: wanted = .openHand
+            case .resize(let handle): wanted = resizePointer(handle)
+            }
         } else {
             wanted = .crosshair
         }
@@ -365,13 +397,37 @@ final class OverlayCoordinator {
         pointer = wanted
     }
 
+    private func resizePointer(_ h: AreaHandle) -> NSCursor {
+        if #available(macOS 15.0, *) {
+            let pos: NSCursor.FrameResizePosition
+            switch h {
+            case .topLeft: pos = .topLeft
+            case .top: pos = .top
+            case .topRight: pos = .topRight
+            case .right: pos = .right
+            case .bottomRight: pos = .bottomRight
+            case .bottom: pos = .bottom
+            case .bottomLeft: pos = .bottomLeft
+            case .left: pos = .left
+            }
+            return NSCursor.frameResize(position: pos, directions: .all)
+        }
+        if h.horizontalOnly { return .resizeLeftRight }
+        if h.verticalOnly { return .resizeUpDown }
+        return .crosshair
+    }
+
+    private func ratio(_ r: LogicalRect) -> String? {
+        prefs.showAspectRatio ? AreaGeometry.aspectRatio(width: r.size.width, height: r.size.height) : nil
+    }
+
     /// Auto contrast: read the pixels where a cursor label will sit.
     private func look(near p: LogicalPoint, w: Double, h: Double, in frame: LumaBuffer) -> LabelAppearance {
         let s = labelSize(runs: sizeRuns(width: w, height: h))
         let off = DesignTokens.Metrics.labelOffset
         let probe = LogicalRect(x: p.x + off, y: p.y + off, width: s.width, height: s.height)
         guard let lum = frame.averageLuminance(in: probe) else { return .dark }
-        return AutoContrast.appearance(forBackgroundLuminance: lum)
+        return prefs.label(forLuminance: lum)
     }
 
     /// Auto contrast for the label under an area box.
@@ -379,7 +435,7 @@ final class OverlayCoordinator {
         let s = labelSize(runs: sizeRuns(width: r.size.width, height: r.size.height))
         let probe = LogicalRect(x: r.midX - s.width / 2, y: r.maxY + 8, width: s.width, height: s.height)
         guard let lum = frame.averageLuminance(in: probe) else { return .dark }
-        return AutoContrast.appearance(forBackgroundLuminance: lum)
+        return prefs.label(forLuminance: lum)
     }
 
     private func labelLook(_ id: UUID, for r: LogicalRect, in frame: LumaBuffer) -> LabelAppearance {
@@ -400,7 +456,7 @@ final class OverlayCoordinator {
             guard let frame = frames[id], frame.display.contains(p) else { panel.overlayView.toast = nil; continue }
             let lum = frame.averageLuminance(in: LogicalRect(x: at.x - 80, y: at.y - 14, width: 160, height: 28)) ?? 1
             panel.overlayView.toast = .init(text: text, at: at,
-                                            appearance: AutoContrast.appearance(forBackgroundLuminance: lum))
+                                            appearance: prefs.label(forLuminance: lum))
         }
         toastTimer?.invalidate()
         toastTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
