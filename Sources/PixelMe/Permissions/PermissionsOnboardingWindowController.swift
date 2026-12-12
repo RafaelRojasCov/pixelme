@@ -19,7 +19,7 @@ public final class PermissionsOnboardingWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "PixelMe – Permissions Required"
+        window.title = "PixelMe"
         window.center()
         super.init(window: window)
         buildUI()
@@ -32,48 +32,62 @@ public final class PermissionsOnboardingWindowController: NSWindowController {
     private func buildUI() {
         let stack = NSStackView()
         stack.orientation = .vertical
-        stack.spacing = 16
+        stack.alignment = .leading
+        stack.spacing = 12
         stack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
 
-        let titleLabel = makeLabel(
-            "Permissions Required",
-            fontSize: 18, bold: true
-        )
-        stack.addArrangedSubview(titleLabel)
+        stack.addArrangedSubview(makeLabel("Let PixelMe see your screen", fontSize: 17, bold: true))
 
-        let bodyText = missingPermissions.map { permission -> String in
+        let lines = missingPermissions.map { permission -> String in
             switch permission {
             case .screenRecording:
-                return "• Screen Recording – needed to read pixel data from other apps."
+                return "PixelMe measures by reading the pixels under your cursor. macOS calls this Screen Recording. Nothing is recorded or sent anywhere; pixels never leave this Mac."
             case .accessibility:
-                return "• Accessibility – needed for global keyboard monitoring and zoom detection."
+                return "Accessibility lets PixelMe read the zoom level in Figma and Affinity, so sizes match your design."
             }
-        }.joined(separator: "\n")
+        }
+        let body = makeLabel(lines.joined(separator: "\n\n"), fontSize: 13)
+        body.widthAnchor.constraint(equalToConstant: 432).isActive = true
+        stack.addArrangedSubview(body)
 
-        let bodyLabel = makeLabel(bodyText, fontSize: 13)
-        bodyLabel.maximumNumberOfLines = 0
-        stack.addArrangedSubview(bodyLabel)
+        let steps = makeLabel("1. Click Open System Settings and turn PixelMe on.\n2. Come back and click Reopen PixelMe.", fontSize: 13)
+        steps.widthAnchor.constraint(equalToConstant: 432).isActive = true
+        stack.addArrangedSubview(steps)
 
-        let grantButton = NSButton(title: "Grant Permissions", target: self,
-                                   action: #selector(grantTapped))
-        grantButton.bezelStyle = .rounded
-        grantButton.keyEquivalent = "\r"
-        stack.addArrangedSubview(grantButton)
+        let open = NSButton(title: "Open System Settings", target: self, action: #selector(grantTapped))
+        open.bezelStyle = .rounded
+        open.keyEquivalent = "\r"
+        let reopen = NSButton(title: "Reopen PixelMe", target: self, action: #selector(relaunchTapped))
+        reopen.bezelStyle = .rounded
+        let buttons = NSStackView(views: [open, reopen])
+        buttons.spacing = 8
+        stack.addArrangedSubview(buttons)
 
         window?.contentView = stack
+        window?.setContentSize(stack.fittingSize)
+        window?.title = "PixelMe"
     }
 
     @objc private func grantTapped() {
         for permission in missingPermissions {
             provider.requestPermission(permission)
         }
-        close()
+    }
+
+    /// macOS applies a new Screen Recording grant only to a fresh process.
+    @objc private func relaunchTapped() {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        let url = Bundle.main.bundleURL
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
     }
 
     // MARK: Helper
 
     private func makeLabel(_ text: String, fontSize: CGFloat, bold: Bool = false) -> NSTextField {
-        let field = NSTextField(labelWithString: text)
+        let field = NSTextField(wrappingLabelWithString: text)
         field.font = bold ? .boldSystemFont(ofSize: fontSize) : .systemFont(ofSize: fontSize)
         field.isEditable = false
         field.isBordered = false

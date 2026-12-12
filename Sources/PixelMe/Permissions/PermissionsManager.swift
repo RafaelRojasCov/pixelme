@@ -51,7 +51,7 @@ public final class PermissionsManager: PermissionsProvider {
 
     private func accessibilityStatus() -> PermissionStatus {
         let trusted = AXIsProcessTrustedWithOptions(
-            [kAXTrustedCheckOptionPrompt: false] as CFDictionary
+            [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false] as CFDictionary
         )
         return trusted ? .granted : .denied
     }
@@ -59,7 +59,7 @@ public final class PermissionsManager: PermissionsProvider {
     private func requestAccessibility() {
         // Prompt the user via Accessibility API + open System Settings
         _ = AXIsProcessTrustedWithOptions(
-            [kAXTrustedCheckOptionPrompt: true] as CFDictionary
+            [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         )
         openSystemSettingsPane(for: .accessibility)
     }

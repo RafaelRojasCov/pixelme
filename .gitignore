@@ -16,3 +16,9 @@ Package.resolved
 # macOS
 .DS_Store
 *.swp
+
+# Replica reference screenshots of the original app (never shipped)
+replica/screens/
+
+# App bundle from scripts/bundle-app.sh
+build/

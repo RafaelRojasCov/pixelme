@@ -10,7 +10,7 @@ import Foundation
 // MARK: - Point
 
 /// A two-dimensional point expressed in logical screen coordinates.
-public struct LogicalPoint: Hashable, Codable, CustomStringConvertible {
+public struct LogicalPoint: Hashable, Codable, Sendable, CustomStringConvertible {
     public var x: Double
     public var y: Double
 
@@ -25,7 +25,7 @@ public struct LogicalPoint: Hashable, Codable, CustomStringConvertible {
 // MARK: - Size
 
 /// A width/height pair in logical screen units.
-public struct LogicalSize: Hashable, Codable, CustomStringConvertible {
+public struct LogicalSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public var width: Double
     public var height: Double
 
@@ -40,7 +40,7 @@ public struct LogicalSize: Hashable, Codable, CustomStringConvertible {
 // MARK: - Rect
 
 /// An axis-aligned rectangle in logical screen coordinates.
-public struct LogicalRect: Hashable, Codable, CustomStringConvertible {
+public struct LogicalRect: Hashable, Codable, Sendable, CustomStringConvertible {
     public var origin: LogicalPoint
     public var size: LogicalSize
 

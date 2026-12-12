@@ -24,7 +24,7 @@ public struct Guide: Identifiable, Codable, Equatable {
 }
 
 /// The orientation of a guide.
-public enum GuideAxis: String, Codable {
+public enum GuideAxis: String, Codable, Sendable {
     /// A vertical guide (constant x position, spans full screen height).
     case vertical
     /// A horizontal guide (constant y position, spans full screen width).

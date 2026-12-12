@@ -1,0 +1,59 @@
+feature,area,priority,original,clone,notes
+Menu bar app with no Dock window by default,shell,must,yes,partial,S01; M1: Measure / Screen Recording Access / Settings / Quit; tolerance submenu and Clear All come in M2
+Global hotkey opens the measuring overlay,shell,must,yes,yes,S02; F01; M1: Ctrl-Opt-M via KeyboardShortcuts (no Accessibility needed); confirmed hands-on 2026-12-12
+Full-screen overlay across all apps spaces and full-screen windows,overlay,must,yes,partial,"S02-S08; hard part 2; M1: non-activating panel per display at popUpMenu level, joins all Spaces; full-screen apps not yet tried"
+Multiple displays and mixed Retina scale factors,overlay,must,yes,partial,"site ""Retina ready""; values in points; M1: one capture + panel per display, scale read from the frame; unit-tested, not tried on 2 displays"
+Distance tool: live horizontal and vertical distance to nearest edges,distance,must,yes,yes,S02; F01; M1: EdgeScanner + overlay; 10 unit tests; measures a still frame taken at activation (live stream = M3); confirmed hands-on 2026-12-12
+Dimension label pill near cursor with W x H,distance,must,yes,yes,"S02; components; M1: label flips at screen edges, auto contrast; confirmed hands-on 2026-12-12"
+Hold horizontal or vertical measurement on screen (H / V),distance,must,yes,yes,confirmed hands-on 2026-12-12 (M2 run)
+Copy measurement to clipboard,export,must,yes,yes,"site; F01; M1: Cmd-C copies ""W × H"" with toast; formats in M4; confirmed hands-on 2026-12-12"
+Esc cancels selection and closes overlay,overlay,must,yes,yes,"layered: guide drag, area drag, guide tool, selection, close; confirmed hands-on 2026-12-12 (M2 run)"
+Area tool: drag a box and it snaps to the object bounds,area,must,yes,yes,snaps to sharp edges only since the soft-shadow fix (user report: music-app cards with wide shadows didn't snap); fix confirmed hands-on 2026-12-12 (build 17)
+Tolerance control for shadows and low contrast edges,area,must,yes,yes,"[ / ] (physical keys; ´ / + on Spanish layout), menu submenu, Settings; confirmed hands-on 2026-12-12 (M2 run)"
+Select without snapping (right-drag or hold Cmd),area,must,yes,yes,confirmed hands-on 2026-12-12 (M2 run)
+Measure multiple objects at once,area,must,yes,yes,"areas, guides and held lines persist across overlay sessions until Clear All; confirmed hands-on 2026-12-12 (M2 run)"
+Guide tool: add horizontal and vertical guides,guides,must,yes,yes,"G, Tab switches direction, loupe while placing; confirmed hands-on 2026-12-12 (M2 run)"
+Distance shown between guides,guides,must,yes,yes,confirmed hands-on 2026-12-12 (M2 run)
+Guides snap to screen elements,guides,must,yes,yes,"edges, area sides, midpoints between guides; confirmed hands-on 2026-12-12 (M2 run)"
+Clear all measurements,overlay,must,yes,yes,Cmd-Delete and menu item; confirmed hands-on 2026-12-12 (M2 run)
+Screen Recording permission onboarding,onboarding,must,yes,partial,"S15; F08; M1: S15 window (own copy), opens System Settings, Reopen button; no auto-detect of the grant yet"
+Never lock the Mac: guaranteed exit from overlay,overlay,must,no,partial,our addition; Setapp reviews report lock-ups on macOS 27; M1: no event taps; Esc + hotkey close; watchdog ends the process after a 2 s main-thread stall. Stall path not yet exercised
+Preferences window,preferences,must,yes,partial,"SwiftUI General + Shortcuts tabs; Appearance, Screenshots, Integrations tabs in M3"
+Licence key activation and seat check,licensing,must,yes,skip,"user decision 2026-12-12: PixelMe is free for now, no trial and no licence. Provider-neutral rules kept in Core (LicenceManager, tested) for later; Lemon Squeezy closes 2027-03-31"
+Crosshair mode while holding Shift,crosshair,should,yes,yes,"each line snaps to the nearest edge, with loupe and x/y; confirmed hands-on 2026-12-12 (build 17)"
+Move rectangle with Space or Shift-drag,area,should,yes,no,changelog 1.3 and 2.0
+Resize area with handles; Shift keeps ratio or makes a square,area,should,yes,no,changelog 2.6
+Show aspect ratio,area,should,yes,no,changelog 2.5
+Show width/height indicators,appearance,should,yes,no,changelog 2.5
+Distance tool snaps to guides and selected objects,distance,should,yes,no,changelog 2.5
+Guide distance to screen edges,guides,should,yes,no,changelog 2.3.5
+Guide midpoint snapping and arrow-key fine-tune,guides,should,yes,yes,"midpoint snapping confirmed; arrows move selected guide or area 1 pt, Shift 10 pt; confirmed hands-on 2026-12-12 (build 17)"
+Screenshot of area: C copies and S saves,screenshot,should,yes,yes,"PNG at full resolution with the measurements drawn on, saved to the Desktop; confirmed hands-on 2026-12-12 (build 17)"
+Screenshot padding with Option toggle and preview,screenshot,should,yes,partial,fixed 8 pt padding (token); no Option toggle or preview yet
+Downscale Retina screenshots to 1x,screenshot,should,yes,no,changelog 2.0
+Screenshot save folder and sound toggle,screenshot,should,yes,no,changelog 2.2.1; Setapp
+Background mode: measurements stay on screen when app is inactive,overlay,should,yes,no,S08; changelog 2.1
+Freeze screen to measure moving content,overlay,should,yes,no,changelog 1.2
+Customise every shortcut including F-keys,shortcuts,should,yes,no,S11; 2.0 and 2.3.2
+Disable global hotkey in selected apps,shortcuts,should,yes,no,changelog 2.3.4
+Appearance: light/dark and custom colours,appearance,should,yes,no,S10; site
+Auto contrast labels and show/hide units and cursor,appearance,should,yes,partial,changelog 2.0; M1: auto contrast on labels and toast; units/cursor toggles in M3
+Restore previous measurement session,session,should,yes,no,F10; changelog 2.6
+Onboarding tutorial on a practice canvas,onboarding,could,yes,no,S16; 2.0
+Right-click context menu on an object,area,could,yes,no,S07; 2.6; Ctrl-click too (2.5.4)
+Clipboard formats: plain CSS SASS,export,could,yes,no,SASS in 1.3; exact list is a guess
+Figma zoom correction,integrations,could,yes,no,F07; hard part 3; broke often in original
+Sketch zoom correction,integrations,could,yes,no,changelog 1.4
+Affinity zoom correction,integrations,could,yes,no,changelog 2.4
+Click Dock icon or right-click menu bar icon to start measuring,shell,could,yes,no,changelog 2.0 and 2.5.1
+Hide menu bar icon and launch at login,shell,could,yes,no,changelog 2.0
+Localisation into 7 languages,shell,could,yes,no,changelog 2.2
+Real-world units calibrated to display PPI,distance,could,no,no,our addition; Setapp review gap
+CleanShot integration as a sister product,integrations,skip,yes,skip,their own product and discount deal; could support its public URL scheme later
+Adobe XD integration,integrations,skip,removed,skip,original removed it in 2.6.4
+Touch Bar support,shell,skip,yes,skip,Apple no longer ships Touch Bar hardware
+Setapp distribution,distribution,skip,yes,skip,partner deal; apply separately if wanted
+Their licence manager and Paddle account,licensing,skip,yes,skip,build on your own provider
+Move placed guides by dragging; they snap while moving,guides,must,yes,yes,pointer shows left-right / up-down arrows over a grabbable guide; Esc mid-drag puts it back; confirmed hands-on 2026-12-12 (build 17)
+Loupe for pixel-exact guide and crosshair placement,guides,should,unknown,yes,"8x real pixels, ring changes colour when snapped; user request 2026-12-12; confirmed hands-on 2026-12-12 (build 17)"
+Keyboard shortcuts window with keys as on the user's layout,shell,should,unknown,yes,"menu ""Keyboard Shortcuts…"", shared with Settings; user request 2026-12-12; confirmed hands-on 2026-12-12 (build 17)"
