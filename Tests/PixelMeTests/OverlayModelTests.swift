@@ -271,6 +271,45 @@ final class OverlayModelTests: XCTestCase {
         XCTAssertTrue(m.areas.isEmpty, "moving a guide doesn't draw an area")
     }
 
+    func testWithTheGuideToolOnAJustPlacedGuideCanBeDraggedAndHoveredAgain() throws {
+        var m = OverlayModel()
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.move(pt(85, 5)), pixels: pixels)
+        m.apply(.press(pt(85, 5), raw: false), pixels: pixels)          // place
+        m.apply(.release(pt(85, 5), raw: false), pixels: pixels)
+        let id = try XCTUnwrap(m.guides.first?.id)
+        m.apply(.move(pt(86, 20)), pixels: pixels)
+        XCTAssertEqual(m.hover, id, "hovering the new guide")
+        m.apply(.press(pt(86, 20), raw: false), pixels: pixels)         // grab
+        m.apply(.drag(pt(75, 20), raw: false), pixels: pixels)
+        m.apply(.drag(pt(63, 20), raw: false), pixels: pixels)
+        m.apply(.release(pt(63, 20), raw: false), pixels: pixels)
+        XCTAssertEqual(m.guides.map(\.position), [60], "moved and snapped to the edge")
+        XCTAssertEqual(m.guides.count, 1, "no second guide placed")
+        m.apply(.move(pt(70, 20)), pixels: pixels)
+        m.apply(.move(pt(61, 20)), pixels: pixels)
+        XCTAssertEqual(m.hover, id, "hover works again after the move")
+    }
+
+    func testWithTheGuideToolAPreviewLandingOnAGuideGrabsItInsteadOfStackingACopy() throws {
+        var m = OverlayModel()
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.move(pt(62, 20)), pixels: pixels)
+        m.apply(.press(pt(62, 20), raw: false), pixels: pixels)          // snaps to the edge at 60
+        m.apply(.release(pt(62, 20), raw: false), pixels: pixels)
+        let id = try XCTUnwrap(m.guides.first?.id)
+        XCTAssertEqual(m.guides.first?.position, 60)
+        m.apply(.move(pt(64.5, 20)), pixels: pixels)                     // 4.5 pt away: the preview would snap onto it
+        XCTAssertEqual(m.hover, id, "shown as grabbable, not as a new guide on top of it")
+        XCTAssertNil(m.guidePreview)
+        m.apply(.press(pt(64.5, 20), raw: false), pixels: pixels)
+        XCTAssertEqual(m.guideDrag?.id, id, "the press grabs it")
+        m.apply(.drag(pt(85, 20), raw: false), pixels: pixels)
+        m.apply(.release(pt(85, 20), raw: false), pixels: pixels)
+        XCTAssertEqual(m.guides.count, 1, "no copy stacked on the first guide")
+        XCTAssertNotEqual(m.guides.first?.position, 60, "it moved")
+    }
+
     func testPlacingAGuideNextToACrossingOneDoesNotGrabIt() {
         var m = OverlayModel()
         m.apply(.guideTool, pixels: pixels)

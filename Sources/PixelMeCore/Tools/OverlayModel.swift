@@ -170,15 +170,18 @@ public struct OverlayModel: Equatable, Sendable {
             // same direction can be grabbed, so a new guide can go right next to a crossing one.
             var placingAxis: GuideAxis?
             if case .guide(let a) = mode { placingAxis = a }
-            if let g = guideHit(at: p, axis: placingAxis) {
+            // With the guide tool, hover (refreshed for this point) already says which
+            // guide a press grabs, including one sitting where a new guide would land.
+            if placingAxis != nil { refresh(pixels) }
+            let grabbed = placingAxis != nil
+                ? hover.flatMap { id in guides.first { $0.id == id } }
+                : guideHit(at: p)
+            if let g = grabbed {
                 selection = g.id
                 guideDrag = GuideDrag(id: g.id, original: g.position)
                 distance = nil
                 guidePreview = nil
                 return []
-            }
-            if case .guide = mode {
-                refresh(pixels) // place the guide where the click is, not where the last move was
             }
             if case .guide = mode, let preview = guidePreview {
                 let g = MeasureGuide(id: UUID(), displayID: preview.displayID, axis: preview.axis, position: preview.position)
@@ -399,8 +402,16 @@ public struct OverlayModel: Equatable, Sendable {
         case .guide(let axis):
             // Over a guide that a click would grab, show that, not a new guide.
             guard hover == nil else { return }
-            guidePreview = GuideSnapper.snap(axis: axis, cursor: p, buffer: buffer, edges: edges,
-                                             areas: areas, guides: guides)
+            let preview = GuideSnapper.snap(axis: axis, cursor: p, buffer: buffer, edges: edges,
+                                            areas: areas, guides: guides)
+            // A new guide would land on one that's already there: offer to move that one
+            // instead of stacking a copy on top of it.
+            if let there = guides.last(where: { $0.displayID == preview.displayID && $0.axis == axis
+                                                && abs($0.position - preview.position) < 0.5 }) {
+                hover = there.id
+                return
+            }
+            guidePreview = preview
         }
     }
 
