@@ -20,6 +20,11 @@ final class OverlayCoordinator {
     private var generation = 0
 
     private var panels: [UInt32: OverlayPanel] = [:]
+    /// Measurements left on screen after the overlay closes (Keep measurements on screen).
+    private var backgroundPanels: [UInt32: OverlayPanel] = [:]
+    private let sessionStore = MeasurementSessionStore.standard
+    /// ⌥ held: C / S do the opposite of the margin setting, and the outline shows it.
+    private var optionHeld = false
     private var frames: [UInt32: LumaBuffer] = [:]
     private var monitor: Any?
     private var toastTimer: Timer?
@@ -79,6 +84,7 @@ final class OverlayCoordinator {
     }
 
     private func present(screens: [NSScreen], frames: [UInt32: LumaBuffer], images: [UInt32: CGImage]) {
+        closeBackground()
         self.frames = frames
         for screen in screens {
             guard let frame = frames[screen.displayID] else { continue }
@@ -124,13 +130,65 @@ final class OverlayCoordinator {
         model.mode = .measure
         model.distance = nil
         model.guidePreview = nil
+        model.areaEdit = nil
+        model.guideDrag = nil
+        model.shift = false
+        model.space = false
+        optionHeld = false
+        saveSession()
+        showBackground()
     }
 
     /// Menu "Clear All" works whether or not the overlay is up.
     func clearAll() {
         let effects = model.apply(.clearAll, pixels: lookup)
         labelLooks = [:]
+        closeBackground()
+        saveSession()
         if isActive { perform(effects); render() }
+    }
+
+    // MARK: session and background
+
+    /// At launch: bring back the last session (if that setting is on) and show it.
+    func restoreSession() {
+        prefs = Prefs.current
+        guard prefs.restoreSession else { sessionStore.clear(); return }
+        let ids = Set(NSScreen.screens.map(\.displayID))
+        let saved = sessionStore.load().keeping(displays: ids)
+        guard !saved.isEmpty else { return }
+        model.restore(saved)
+        DiagnosticsLog.write("restored \(saved.areas.count) areas, \(saved.guides.count) guides, \(saved.held.count) lines")
+        showBackground()
+    }
+
+    /// Saved on close, Clear All and quit; with the setting off, nothing is kept.
+    func saveSession() {
+        guard Prefs.current.restoreSession else { sessionStore.clear(); return }
+        do { try sessionStore.save(model.session) } catch { DiagnosticsLog.write("session not saved: \(error)") }
+    }
+
+    /// Show what was measured over other apps, click-through, until cleared or the overlay reopens.
+    private func showBackground() {
+        closeBackground()
+        guard Prefs.current.backgroundMode, !model.isEmpty else { return }
+        for screen in NSScreen.screens {
+            let display = screen.displayInfo
+            let scene = makeScene(display.id, display: display, frame: nil, here: false)
+            guard !(scene.areas.isEmpty && scene.guides.isEmpty && scene.held.isEmpty) else { continue }
+            let panel = OverlayPanel(screen: screen, display: display, interactive: false)
+            panel.overlayView.showUnits = prefs.showUnits
+            panel.overlayView.measureColor = prefs.measureColor
+            panel.overlayView.guideColor = prefs.guideColor
+            panel.overlayView.scene = scene
+            panel.orderFrontRegardless()
+            backgroundPanels[display.id] = panel
+        }
+    }
+
+    func closeBackground() {
+        for p in backgroundPanels.values { p.orderOut(nil) }
+        backgroundPanels = [:]
     }
 
     var hasMeasurements: Bool { !model.isEmpty }
@@ -156,6 +214,8 @@ final class OverlayCoordinator {
         case .rightMouseUp:
             send(.release(p, raw: true))
         case .flagsChanged:
+            let option = event.modifierFlags.contains(.option)
+            if option != optionHeld { optionHeld = option; render() }
             let shift = event.modifierFlags.contains(.shift)
             if shift != model.shift { send(.shift(shift)) }
         case .keyUp:
@@ -189,8 +249,8 @@ final class OverlayCoordinator {
         case (KeyCode.tab, []): return .toggleGuideAxis
         case (KeyCode.toleranceDown, []): return .toleranceDown   // [ on US, ´ on Spanish
         case (KeyCode.toleranceUp, []): return .toleranceUp       // ] on US, + on Spanish
-        case (KeyCode.c, []): return .screenshot(save: false)
-        case (KeyCode.s, []): return .screenshot(save: true)
+        case (KeyCode.c, []), (KeyCode.c, .option): return .screenshot(save: false)
+        case (KeyCode.s, []), (KeyCode.s, .option): return .screenshot(save: true)
         case (KeyCode.left, let f) where f.isSubset(of: .shift): return .nudge(dx: f.isEmpty ? -1 : -10, dy: 0)
         case (KeyCode.right, let f) where f.isSubset(of: .shift): return .nudge(dx: f.isEmpty ? 1 : 10, dy: 0)
         case (KeyCode.up, let f) where f.isSubset(of: .shift): return .nudge(dx: 0, dy: f.isEmpty ? -1 : -10)
@@ -249,9 +309,10 @@ final class OverlayCoordinator {
         let (distance, toast, loupe, crosshair) = (view.distance, view.toast, view.loupe, view.crosshair)
         view.distance = nil; view.toast = nil; view.loupe = nil; view.crosshair = nil
         scene.chip = nil
+        scene.shot = nil       // the ⌥ outline is a preview, not part of the picture
         view.scene = scene
 
-        let pad = DesignTokens.Metrics.screenshotPadding
+        let pad = shotPadding
         let r = view.bounds.intersection(view.areaLabelRect(area.rect)
             .union(CGRect(x: area.rect.minX - view.display.frame.minX, y: area.rect.minY - view.display.frame.minY,
                           width: area.rect.size.width, height: area.rect.size.height))
@@ -261,19 +322,26 @@ final class OverlayCoordinator {
         view.distance = distance; view.toast = toast; view.loupe = loupe; view.crosshair = crosshair
         render()
 
-        guard let picture, let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
+        guard let full = picture else {
             showToast("Couldn't make the picture")
             return
         }
+        let finished = prefs.screenshotDownscale ? downscaled(full, toPoints: r.size) : full
+        guard let png = NSBitmapImageRep(cgImage: finished).representation(using: .png, properties: [:]) else {
+            showToast("Couldn't make the picture")
+            return
+        }
+        if prefs.screenshotSound { NSSound(named: "Tink")?.play() }
         if save {
-            let folder = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+            let folder = prefs.screenshotFolder
+                ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
             let f = DateFormatter()
             f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
             let url = folder.appendingPathComponent("PixelMe \(f.string(from: Date())).png")
             do {
                 try png.write(to: url)
-                showToast("Saved to Desktop")
-                DiagnosticsLog.write("screenshot saved: \(url.lastPathComponent) \(picture.width)×\(picture.height) px")
+                showToast("Saved to \(FileManager.default.displayName(atPath: folder.path))")
+                DiagnosticsLog.write("screenshot saved: \(url.lastPathComponent) \(finished.width)×\(finished.height) px")
             } catch {
                 showToast("Couldn't save: \(error.localizedDescription)")
             }
@@ -282,6 +350,23 @@ final class OverlayCoordinator {
             NSPasteboard.general.setData(png, forType: .png)
             showToast("Picture copied")
         }
+    }
+
+    /// The margin C / S use now: the setting, flipped while ⌥ is held.
+    private var shotPadding: Double {
+        prefs.screenshotPadding != optionHeld ? DesignTokens.Metrics.screenshotPadding : 0
+    }
+
+    /// The picture at one pixel per point (the "1x" setting).
+    private func downscaled(_ image: CGImage, toPoints size: CGSize) -> CGImage {
+        let w = Int(size.width.rounded()), h = Int(size.height.rounded())
+        guard w > 0, h > 0, image.width > w,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? image
     }
 
     // MARK: render: model → each display's view
@@ -307,49 +392,9 @@ final class OverlayCoordinator {
             }
             if here, !panel.isKeyWindow { panel.makeKey() }
 
-            var scene = OverlayView.Scene()
-            for a in model.areas where a.displayID == id {
-                let selected = model.selection == a.id
-                let editing = model.areaEdit?.id == a.id
-                scene.areas.append(.init(rect: a.rect,
-                                         state: selected ? .selected : (a.snapped ? .snapped : .raw),
-                                         label: selected ? (editing ? look(below: a.rect, in: frame) : labelLook(a.id, for: a.rect, in: frame)) : nil,
-                                         ratio: ratio(a.rect),
-                                         indicators: prefs.showSizeIndicators && selected))
-            }
-            if here, let d = model.drag {
-                scene.areas.append(.init(rect: d.rect, state: .dragging,
-                                         label: look(below: d.rect, in: frame),
-                                         ratio: ratio(d.rect), indicators: prefs.showSizeIndicators))
-            }
-            for g in model.guides where g.displayID == id {
-                scene.guides.append(.init(axis: g.axis, position: g.position,
-                                          state: model.selection == g.id ? .selected
-                                              : (model.hover == g.id || model.guideDrag?.id == g.id ? .hover : .placed),
-                                          snapPoint: nil))
-            }
-            if here, let p = model.guidePreview, let c = cursor {
-                let snap = p.kind == .free ? nil
-                    : (p.axis == .vertical ? LogicalPoint(x: p.position, y: c.y) : LogicalPoint(x: c.x, y: p.position))
-                scene.guides.append(.init(axis: p.axis, position: p.position,
-                                          state: p.kind == .midpoint ? .midpoint : .placing, snapPoint: snap))
-            }
-            for axis in [GuideAxis.vertical, .horizontal] {
-                let cross = axis == .vertical ? frame.display.frame.minY + 60 : frame.display.frame.minX + 80
-                for gap in GuideSnapper.gaps(model.guides, axis: axis, displayID: id) {
-                    scene.gaps.append(.init(axis: axis, from: gap.from, to: gap.to, cross: cross, appearance: .dark))
-                }
-            }
-            // A selected guide: its distance to both screen edges.
-            if let sel = model.selection, let g = model.guides.first(where: { $0.id == sel && $0.displayID == id }) {
-                let f = frame.display.frame
-                let (lo, hi, cross) = g.axis == .vertical ? (f.minX, f.maxX, f.minY + 100) : (f.minY, f.maxY, f.minX + 140)
-                if g.position > lo { scene.gaps.append(.init(axis: g.axis, from: lo, to: g.position, cross: cross, appearance: .dark)) }
-                if g.position < hi { scene.gaps.append(.init(axis: g.axis, from: g.position, to: hi, cross: cross, appearance: .dark)) }
-            }
-            for h in model.held where h.displayID == id {
-                let mid = LogicalPoint(x: (h.start.x + h.end.x) / 2, y: (h.start.y + h.end.y) / 2)
-                scene.held.append(.init(held: h, appearance: labelLooks[h.id] ?? remember(h.id, look(near: mid, w: h.length, h: 0, in: frame))))
+            var scene = makeScene(id, display: frame.display, frame: frame, here: here)
+            if optionHeld, let sel = model.selection, let a = model.areas.first(where: { $0.id == sel && $0.displayID == id }) {
+                scene.shot = .init(rect: a.rect, padding: shotPadding)
             }
             // Loupe while placing a guide, centred on where the guide would land.
             if here, let p = model.guidePreview, let c = cursor {
@@ -365,11 +410,64 @@ final class OverlayCoordinator {
             } else {
                 view.loupe = nil
             }
-            if here, case .guide(let axis) = model.mode {
-                scene.chip = axis == .vertical ? "Vertical guide · Tab for horizontal" : "Horizontal guide · Tab for vertical"
-            }
             view.scene = scene
         }
+    }
+
+    /// What one display shows: measurements, plus the in-progress drag, guide
+    /// preview and mode chip when the pointer is on it. `frame` is nil for the
+    /// background panels, which have no capture: labels then use the contrast
+    /// remembered from when they were measured.
+    private func makeScene(_ id: UInt32, display: DisplayInfo, frame: LumaBuffer?, here: Bool) -> OverlayView.Scene {
+        let cursor = model.cursor
+        var scene = OverlayView.Scene()
+        for a in model.areas where a.displayID == id {
+            let selected = model.selection == a.id
+            let editing = model.areaEdit?.id == a.id
+            scene.areas.append(.init(rect: a.rect,
+                                     state: selected ? .selected : (a.snapped ? .snapped : .raw),
+                                     label: selected ? (editing ? look(below: a.rect, in: frame) : labelLook(a.id, for: a.rect, in: frame)) : nil,
+                                     ratio: ratio(a.rect),
+                                     indicators: prefs.showSizeIndicators && selected))
+        }
+        if here, let d = model.drag {
+            scene.areas.append(.init(rect: d.rect, state: .dragging,
+                                     label: look(below: d.rect, in: frame),
+                                     ratio: ratio(d.rect), indicators: prefs.showSizeIndicators))
+        }
+        for g in model.guides where g.displayID == id {
+            scene.guides.append(.init(axis: g.axis, position: g.position,
+                                      state: model.selection == g.id ? .selected
+                                          : (model.hover == g.id || model.guideDrag?.id == g.id ? .hover : .placed),
+                                      snapPoint: nil))
+        }
+        if here, let p = model.guidePreview, let c = cursor {
+            let snap = p.kind == .free ? nil
+                : (p.axis == .vertical ? LogicalPoint(x: p.position, y: c.y) : LogicalPoint(x: c.x, y: p.position))
+            scene.guides.append(.init(axis: p.axis, position: p.position,
+                                      state: p.kind == .midpoint ? .midpoint : .placing, snapPoint: snap))
+        }
+        for axis in [GuideAxis.vertical, .horizontal] {
+            let cross = axis == .vertical ? display.frame.minY + 60 : display.frame.minX + 80
+            for gap in GuideSnapper.gaps(model.guides, axis: axis, displayID: id) {
+                scene.gaps.append(.init(axis: axis, from: gap.from, to: gap.to, cross: cross, appearance: .dark))
+            }
+        }
+        // A selected guide: its distance to both screen edges.
+        if let sel = model.selection, let g = model.guides.first(where: { $0.id == sel && $0.displayID == id }) {
+            let f = display.frame
+            let (lo, hi, cross) = g.axis == .vertical ? (f.minX, f.maxX, f.minY + 100) : (f.minY, f.maxY, f.minX + 140)
+            if g.position > lo { scene.gaps.append(.init(axis: g.axis, from: lo, to: g.position, cross: cross, appearance: .dark)) }
+            if g.position < hi { scene.gaps.append(.init(axis: g.axis, from: g.position, to: hi, cross: cross, appearance: .dark)) }
+        }
+        for h in model.held where h.displayID == id {
+            let mid = LogicalPoint(x: (h.start.x + h.end.x) / 2, y: (h.start.y + h.end.y) / 2)
+            scene.held.append(.init(held: h, appearance: cachedLook(h.id, frame) { look(near: mid, w: h.length, h: 0, in: frame) }))
+        }
+        if here, case .guide(let axis) = model.mode {
+            scene.chip = axis == .vertical ? "Vertical guide · Tab for horizontal" : "Horizontal guide · Tab for vertical"
+        }
+        return scene
     }
 
     /// Over a guide a press would grab (or while dragging one): arrows along the
@@ -422,28 +520,29 @@ final class OverlayCoordinator {
     }
 
     /// Auto contrast: read the pixels where a cursor label will sit.
-    private func look(near p: LogicalPoint, w: Double, h: Double, in frame: LumaBuffer) -> LabelAppearance {
+    private func look(near p: LogicalPoint, w: Double, h: Double, in frame: LumaBuffer?) -> LabelAppearance {
         let s = labelSize(runs: sizeRuns(width: w, height: h))
         let off = DesignTokens.Metrics.labelOffset
         let probe = LogicalRect(x: p.x + off, y: p.y + off, width: s.width, height: s.height)
-        guard let lum = frame.averageLuminance(in: probe) else { return .dark }
-        return prefs.label(forLuminance: lum)
+        return prefs.label(forLuminance: frame?.averageLuminance(in: probe))
     }
 
     /// Auto contrast for the label under an area box.
-    private func look(below r: LogicalRect, in frame: LumaBuffer) -> LabelAppearance {
+    private func look(below r: LogicalRect, in frame: LumaBuffer?) -> LabelAppearance {
         let s = labelSize(runs: sizeRuns(width: r.size.width, height: r.size.height))
         let probe = LogicalRect(x: r.midX - s.width / 2, y: r.maxY + 8, width: s.width, height: s.height)
-        guard let lum = frame.averageLuminance(in: probe) else { return .dark }
-        return prefs.label(forLuminance: lum)
+        return prefs.label(forLuminance: frame?.averageLuminance(in: probe))
     }
 
-    private func labelLook(_ id: UUID, for r: LogicalRect, in frame: LumaBuffer) -> LabelAppearance {
-        labelLooks[id] ?? remember(id, look(below: r, in: frame))
+    private func labelLook(_ id: UUID, for r: LogicalRect, in frame: LumaBuffer?) -> LabelAppearance {
+        cachedLook(id, frame) { look(below: r, in: frame) }
     }
 
-    private func remember(_ id: UUID, _ a: LabelAppearance) -> LabelAppearance {
-        labelLooks[id] = a
+    /// A label's contrast is read once from the capture it was measured on and remembered.
+    private func cachedLook(_ id: UUID, _ frame: LumaBuffer?, _ read: () -> LabelAppearance) -> LabelAppearance {
+        if let known = labelLooks[id] { return known }
+        let a = read()
+        if frame != nil { labelLooks[id] = a }   // without a capture it's a guess: don't keep it
         return a
     }
 

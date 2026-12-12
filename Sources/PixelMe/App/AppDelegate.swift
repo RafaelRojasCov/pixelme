@@ -38,7 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             // Display layout changed under an open overlay: close it rather than draw in the wrong place.
-            MainActor.assumeIsolated { self?.overlay.deactivate() }
+            MainActor.assumeIsolated {
+                self?.overlay.deactivate()
+                self?.overlay.closeBackground()   // positions belong to the old layout
+            }
             Task { await ShareableContentCache.shared.invalidate() }
         }
 
@@ -53,9 +56,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         DiagnosticsLog.write("launched from \(Bundle.main.bundlePath)")
+        overlay.restoreSession()
         Task { @MainActor in
             if await !ScreenAccess.check() { showOnboarding() }
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        overlay.saveSession()
     }
 
     /// Opening PixelMe again while it runs: show what it needs, or start measuring.

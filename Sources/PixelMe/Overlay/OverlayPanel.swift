@@ -13,8 +13,12 @@ import PixelMeUI
 final class OverlayPanel: NSPanel {
 
     let overlayView: OverlayView
+    /// False for background panels: they show measurements over other apps but
+    /// never take clicks or keys.
+    let interactive: Bool
 
-    init(screen: NSScreen, display: DisplayInfo) {
+    init(screen: NSScreen, display: DisplayInfo, interactive: Bool = true) {
+        self.interactive = interactive
         overlayView = OverlayView(frame: NSRect(origin: .zero, size: screen.frame.size), display: display)
         super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
@@ -32,9 +36,14 @@ final class OverlayPanel: NSPanel {
         animationBehavior = .none
         setFrame(screen.frame, display: false)
         contentView = overlayView
+        if !interactive {
+            ignoresMouseEvents = true
+            acceptsMouseMovedEvents = false
+            level = .floating          // over app windows, under menus and pop-ups
+        }
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { interactive }
     override var canBecomeMain: Bool { false }
 }
 
@@ -95,8 +104,15 @@ final class OverlayView: NSView {
         var y: Double?
     }
 
+    /// The dashed outline of what C or S would capture (shown while ⌥ is held).
+    struct ShotPreview: Equatable {
+        var rect: LogicalRect
+        var padding: Double
+    }
+
     /// What was measured on this display, plus the guide preview and the mode chip.
     struct Scene: Equatable {
+        var shot: ShotPreview?
         var areas: [AreaItem] = []
         var guides: [GuideItem] = []
         var gaps: [GapItem] = []
@@ -203,6 +219,7 @@ final class OverlayView: NSView {
                     .insetBy(dx: -60, dy: -20))
             }
             if s.chip != nil { out.append(NSRect(x: bounds.midX - 200, y: 0, width: 400, height: 80)) }
+            if let p = s.shot { out.append(local(p.rect).insetBy(dx: -p.padding - 8, dy: -p.padding - 8)) }
             return out
         }
         // Small scenes: redraw every box of both. Cheap next to a full-panel redraw.
@@ -254,6 +271,9 @@ final class OverlayView: NSView {
         // fills and outlines
         for a in scene.areas {
             drawArea(in: ctx, rect: local(a.rect), state: a.state, style: style)
+        }
+        if let p = scene.shot {
+            drawScreenshotRegion(in: ctx, rect: local(p.rect), padding: p.padding, style: style)
         }
         for a in scene.areas where a.indicators {
             drawSizeIndicators(in: ctx, rect: local(a.rect), style: style)
