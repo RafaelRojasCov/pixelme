@@ -404,6 +404,22 @@ final class OverlayModelTests: XCTestCase {
         XCTAssertEqual(m.areas.count, 2)
     }
 
+    func testDistanceStopsAtGuidesAndAreaSides() {
+        var m = OverlayModel()
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.press(pt(50, 5), raw: false), pixels: pixels)          // vertical guide at 50, inside the rectangle
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.move(pt(30, 20)), pixels: pixels)
+        XCTAssertEqual(m.distance?.left, 20, "pixel edge")
+        XCTAssertEqual(m.distance?.right, 50, "the guide, before the pixel edge at 60")
+        m.apply(.escape, pixels: pixels)                                 // drop the guide's selection
+        drawArea(&m, from: pt(65, 45), to: pt(75, 55), raw: true)
+        m.apply(.escape, pixels: pixels)
+        m.apply(.move(pt(85, 50)), pixels: pixels)
+        XCTAssertEqual(m.distance?.left, 75, "the area's right side")
+        XCTAssertEqual(m.distance?.hitLeft, true)
+    }
+
     func testFormatting() {
         XCTAssertEqual(MeasureFormat.points(128), "128")
         XCTAssertEqual(MeasureFormat.points(128.5), "128.5")

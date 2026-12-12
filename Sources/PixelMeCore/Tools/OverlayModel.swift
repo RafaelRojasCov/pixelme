@@ -395,7 +395,7 @@ public struct OverlayModel: Equatable, Sendable {
         }
         switch mode {
         case .measure:
-            distance = edges
+            distance = edges.map { DistanceSnapper.clip($0, displayID: buffer.display.id, guides: guides, areas: areas) }
         case .guide(let axis):
             // Over a guide that a click would grab, show that, not a new guide.
             guard hover == nil else { return }
