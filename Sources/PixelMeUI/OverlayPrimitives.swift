@@ -81,13 +81,16 @@ private func crispSegment(_ a: CGPoint, _ b: CGPoint, width: Double, scale: Doub
 
 public enum Axis: Sendable { case horizontal, vertical }
 
-/// Measuring line with perpendicular end caps (or snap dots).
+/// Measuring line with perpendicular end caps (or snap dots). Turn a cap off
+/// when that end ran off the screen instead of hitting an edge.
 public func drawMeasuringLine(in ctx: CGContext, from a: CGPoint, to b: CGPoint,
-                              style: OverlayStyle, snappedStart: Bool = false, snappedEnd: Bool = false) {
+                              style: OverlayStyle, snappedStart: Bool = false, snappedEnd: Bool = false,
+                              capStart: Bool = true, capEnd: Bool = true) {
     drawHaloLine(in: ctx, from: a, to: b, color: style.measure, style: style)
     let cap = DesignTokens.Metrics.capLength / 2
     let horizontal = a.y == b.y
-    for (pt, snapped) in [(a, snappedStart), (b, snappedEnd)] {
+    for (pt, snapped, capped) in [(a, snappedStart, capStart), (b, snappedEnd, capEnd)] {
+        if !capped && !snapped { continue }
         if snapped {
             drawSnapDot(in: ctx, at: pt, color: style.measure, style: style)
         } else if horizontal {

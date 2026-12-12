@@ -1,0 +1,93 @@
+/// Captures every display once with ScreenCaptureKit and turns each frame into
+/// a `LumaBuffer` for the edge scanner. PixelMe's own windows are excluded, so
+/// the overlay never measures itself.
+///
+/// Milestone 1 takes one still frame per display at activation (the "frozen"
+/// behaviour). Live `SCStream` updates arrive with the freeze toggle (milestone 3).
+
+#if os(macOS)
+import AppKit
+import CoreGraphics
+import ScreenCaptureKit
+import PixelMeCore
+
+enum CaptureError: Error, CustomStringConvertible {
+    case noPermission
+    case noDisplays
+    case conversionFailed(displayID: UInt32)
+
+    var description: String {
+        switch self {
+        case .noPermission: return "PixelMe can't see the screen yet. Allow it under Screen Recording in System Settings."
+        case .noDisplays: return "No displays were found to measure."
+        case .conversionFailed(let id): return "Couldn't read the pixels of display \(id)."
+        }
+    }
+}
+
+struct DisplayCapture {
+
+    /// One frame per connected display, keyed by `CGDirectDisplayID`.
+    func captureAll(displays: [DisplayInfo]) async throws -> [UInt32: LumaBuffer] {
+        guard CGPreflightScreenCaptureAccess() else { throw CaptureError.noPermission }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let me = content.applications.first { $0.processID == getpid() }
+
+        var out: [UInt32: LumaBuffer] = [:]
+        for info in displays {
+            guard let scDisplay = content.displays.first(where: { $0.displayID == info.id }) else { continue }
+            let filter = me.map { SCContentFilter(display: scDisplay, excludingApplications: [$0], exceptingWindows: []) }
+                ?? SCContentFilter(display: scDisplay, excludingWindows: [])
+            let config = SCStreamConfiguration()
+            config.width = Int((info.frame.size.width * info.scale).rounded())
+            config.height = Int((info.frame.size.height * info.scale).rounded())
+            config.showsCursor = false
+            config.captureResolution = .best
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            guard let buffer = Self.luma(from: image, display: info) else {
+                throw CaptureError.conversionFailed(displayID: info.id)
+            }
+            out[info.id] = buffer
+        }
+        guard !out.isEmpty else { throw CaptureError.noDisplays }
+        return out
+    }
+
+    /// Draws the frame into an 8-bit grey bitmap. Row 0 of the bitmap is the top row.
+    /// The scale is taken from the real image width, which differs from the backing
+    /// scale on some scaled display modes.
+    static func luma(from image: CGImage, display: DisplayInfo) -> LumaBuffer? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0, let gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: w * h)
+        let ok = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: w, space: gray, bitmapInfo: CGImageAlphaInfo.none.rawValue) else {
+                return false
+            }
+            ctx.interpolationQuality = .none
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard ok else { return nil }
+        var info = display
+        info.scale = Double(w) / display.frame.size.width
+        return LumaBuffer(width: w, height: h, pixels: pixels, display: info)
+    }
+}
+
+extension NSScreen {
+    var displayID: UInt32 {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+
+    /// This screen as a `DisplayInfo` in global top-left points.
+    var displayInfo: DisplayInfo {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? frame.height
+        let f = frame
+        let r = ScreenSpace.topLeft(fromAppKit: LogicalRect(x: f.minX, y: f.minY, width: f.width, height: f.height),
+                                    primaryHeight: primaryHeight)
+        return DisplayInfo(id: displayID, frame: r, scale: backingScaleFactor)
+    }
+}
+#endif
