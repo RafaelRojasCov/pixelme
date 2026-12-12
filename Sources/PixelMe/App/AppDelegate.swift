@@ -36,9 +36,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.overlay.deactivate() }
         }
 
-        if permissions.currentState().screenRecording != .granted {
-            showOnboarding()
+        DiagnosticsLog.write("launched from \(Bundle.main.bundlePath)")
+        Task { @MainActor in
+            if await !ScreenAccess.check() { showOnboarding() }
         }
+    }
+
+    /// Opening PixelMe again while it runs: show what it needs, or start measuring.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Task { @MainActor in
+            if await ScreenAccess.check() { overlay.activate() } else { showOnboarding() }
+        }
+        return false
     }
 
     // MARK: S01 menu bar
@@ -71,11 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// No permission gate here: the capture itself is the check, and a refusal
+    /// comes back through `onError` as `CaptureError.noPermission`.
     private func measureRequested() {
-        if !overlay.isActive && permissions.currentState().screenRecording != .granted {
-            showOnboarding()
-            return
-        }
         overlay.toggle()
     }
 
@@ -102,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showCaptureError(_ error: Error) {
+        DiagnosticsLog.write("capture failed: \(error)")
         if case CaptureError.noPermission = error {
             showOnboarding()
             return

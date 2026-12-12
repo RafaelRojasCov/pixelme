@@ -29,8 +29,14 @@ struct DisplayCapture {
 
     /// One frame per connected display, keyed by `CGDirectDisplayID`.
     func captureAll(displays: [DisplayInfo]) async throws -> [UInt32: LumaBuffer] {
-        guard CGPreflightScreenCaptureAccess() else { throw CaptureError.noPermission }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        // Don't trust CGPreflightScreenCaptureAccess (see ScreenAccess): ask ScreenCaptureKit,
+        // and treat its refusal as "no permission".
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        } catch {
+            throw CaptureError.noPermission
+        }
         let me = content.applications.first { $0.processID == getpid() }
 
         var out: [UInt32: LumaBuffer] = [:]

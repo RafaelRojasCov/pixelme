@@ -48,5 +48,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 xattr -cr "$APP"   # copied bundles carry extended attributes codesign rejects
-codesign --force --sign - --identifier app.pixelme.PixelMe "$APP"
+# Prefer a real certificate: macOS then keeps Screen Recording across rebuilds.
+# Ad-hoc ("-") ties the permission to this exact binary, so every rebuild loses it.
+IDENTITY="${PIXELME_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development|Developer ID Application/{print $2; exit}')}"
+if [ -n "$IDENTITY" ]; then
+  codesign --force --sign "$IDENTITY" --identifier app.pixelme.PixelMe "$APP"
+else
+  echo "warning: no signing certificate; signing ad-hoc (Screen Recording must be granted again after each rebuild)" >&2
+  codesign --force --sign - --identifier app.pixelme.PixelMe "$APP"
+fi
 echo "Built $APP ($CONFIG, build $BUILD)"

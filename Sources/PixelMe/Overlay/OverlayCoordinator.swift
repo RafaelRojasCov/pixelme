@@ -59,8 +59,8 @@ final class OverlayCoordinator {
                 guard gen == generation else { return }   // closed while capturing
                 isActivating = false
                 present(screens: screens, frames: shots)
-                NSLog("PixelMe: overlay ready in %.0f ms on %d display(s)",
-                      Date().timeIntervalSince(started) * 1000, shots.count)
+                DiagnosticsLog.write(String(format: "overlay ready in %.0f ms on %d display(s)",
+                                            Date().timeIntervalSince(started) * 1000, shots.count))
             } catch {
                 guard gen == generation else { return }
                 isActivating = false
