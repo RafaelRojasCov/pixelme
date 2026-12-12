@@ -8,7 +8,9 @@ let package = Package(
     ],
     products: [
         .executable(name: "PixelMe", targets: ["PixelMe"]),
-        .library(name: "PixelMeCore", targets: ["PixelMeCore"])
+        .library(name: "PixelMeCore", targets: ["PixelMeCore"]),
+        .library(name: "PixelMeUI", targets: ["PixelMeUI"]),
+        .executable(name: "PixelMeGallery", targets: ["PixelMeGallery"])
     ],
     targets: [
         .executableTarget(
@@ -19,6 +21,18 @@ let package = Package(
         .target(
             name: "PixelMeCore",
             path: "Sources/PixelMeCore"
+        ),
+        // Overlay drawing primitives (Core Graphics, macOS only). Specs: replica/design/components.md
+        .target(
+            name: "PixelMeUI",
+            dependencies: ["PixelMeCore"],
+            path: "Sources/PixelMeUI"
+        ),
+        // Design gallery: `swift run PixelMeGallery replica/design/gallery.png`
+        .executableTarget(
+            name: "PixelMeGallery",
+            dependencies: ["PixelMeCore", "PixelMeUI"],
+            path: "Sources/PixelMeGallery"
         ),
         .testTarget(
             name: "PixelMeTests",

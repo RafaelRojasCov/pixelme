@@ -1,0 +1,66 @@
+/* Generated from replica/design/tokens.json by replica/design/gen_tokens.py. Do not edit. */
+:root {
+  --color-bg: #ffffff;
+  --color-surface: #f5f6f8;
+  --color-border: #e2e5ea;
+  --color-border-input: #858d99;
+  --color-text: #15181d;
+  --color-text-muted: #59626e;
+  --color-accent: #2f5bea;
+  --color-on-accent: #ffffff;
+  --color-danger: #c62f2f;
+  --color-success: #1f7a4d;
+  --color-warning: #9a5800;
+  --color-overlay-measure: #7c3aed;
+  --color-overlay-guide: #0b7fa3;
+  --color-overlay-halo: #ffffff;
+  --color-overlay-label-bg: #1c1d21;
+  --color-overlay-label-text: #ffffff;
+  --color-overlay-label-text-muted: #b4b9c2;
+  --color-overlay-label-bg-light: #ffffff;
+  --color-overlay-label-text-light: #15181d;
+  --color-overlay-label-text-muted-light: #59626e;
+  --color-overlay-handle-fill: #ffffff;
+  --color-overlay-crosshair: #7c3aed;
+  --color-overlay-toast-bg: #1c1d21;
+  --color-overlay-toast-text: #ffffff;
+  --font-sans: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-label: 4px;
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-window: 12px;
+  --radius-pill: 999px;
+  --space-0: 0px;
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 20px;
+  --space-8: 24px;
+  --space-9: 32px;
+  --shadow-label: 0 1px 2px rgba(0,0,0,.35);
+  --shadow-card: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.10);
+  --shadow-pop: 0 12px 32px rgba(16,24,40,.16);
+  --motion-instant: 0ms;
+  --motion-fast: 100ms;
+  --motion-base: 180ms;
+  --motion-ease: cubic-bezier(.2,.8,.2,1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #18191d;
+    --color-surface: #222429;
+    --color-border: #33363d;
+    --color-border-input: #7f8794;
+    --color-text: #eceef1;
+    --color-text-muted: #a3aab5;
+    --color-accent: #7d9bff;
+    --color-on-accent: #0b0d12;
+    --color-danger: #ff7b7b;
+    --color-success: #4cc38a;
+    --color-warning: #f0b44c;
+  }
+}
