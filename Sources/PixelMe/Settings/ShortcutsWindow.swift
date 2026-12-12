@@ -32,24 +32,60 @@ final class ShortcutsWindowController: NSWindowController {
 
 struct ShortcutsSheet: View {
     let groups = ShortcutCatalog.groups()
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
+
+    private var shown: [ShortcutGroup] { ShortcutCatalog.filter(groups, query) }
 
     var body: some View {
-        Form {
-            ForEach(groups) { group in
-                Section(group.title) {
-                    ForEach(group.items) { item in
-                        LabeledContent(item.action) { KeyList(keys: item.keys) }
+        VStack(spacing: 0) {
+            searchField
+            Form {
+                if shown.isEmpty {
+                    Section {
+                        Text("No shortcut matches “\(query)”. Try a key, like G or ⇧, or a word, like guide.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(shown) { group in
+                    Section(group.title) {
+                        ForEach(group.items) { item in
+                            LabeledContent(item.action) { KeyList(keys: item.keys) }
+                        }
+                    }
+                }
+                if query.isEmpty {
+                    Section {
+                        Text("Change the start shortcut in Settings → Shortcuts.")
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                 }
             }
-            Section {
-                Text("Change the start shortcut in Settings → Shortcuts.")
-                    .font(.callout).foregroundStyle(.secondary)
+            .formStyle(.grouped)
+        }
+        // Scrolls inside a fixed height instead of growing past the screen.
+        .frame(minWidth: 480, idealWidth: 640, maxWidth: 960, minHeight: 360, idealHeight: 720)
+        .onAppear { searchFocused = true }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search shortcuts: an action or a key", text: $query)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .onExitCommand { query = "" }
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Clear the search")
+                    .accessibilityLabel("Clear the search")
             }
         }
-        .formStyle(.grouped)
-        // Scrolls inside a fixed height instead of growing past the screen.
-        .frame(minWidth: 480, idealWidth: 520, maxWidth: 720, minHeight: 300, idealHeight: 460)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary))
+        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 4)
     }
 }
 

@@ -23,6 +23,21 @@ struct ShortcutGroup: Identifiable {
     var id: String { title }
 }
 
+extension ShortcutCatalog {
+    /// Groups whose title matches keep every line; otherwise only lines whose
+    /// action or keys match. Case and accents are ignored.
+    static func filter(_ groups: [ShortcutGroup], _ query: String) -> [ShortcutGroup] {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return groups }
+        func matches(_ text: String) -> Bool { words.allSatisfy { text.localizedStandardContains($0) } }
+        return groups.compactMap { g in
+            if matches(g.title) { return g }
+            let items = g.items.filter { matches($0.action + " " + $0.keys.joined(separator: " ") + " " + g.title) }
+            return items.isEmpty ? nil : ShortcutGroup(title: g.title, items: items)
+        }
+    }
+}
+
 struct Shortcut: Identifiable {
     let action: String
     /// Alternatives, shown as "A or B".

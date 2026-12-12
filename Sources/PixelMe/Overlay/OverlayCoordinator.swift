@@ -392,10 +392,16 @@ final class OverlayCoordinator {
     }
 
     /// Bottom right of the display, or bottom left while the pointer is near it.
+    /// Kept inside the area the Dock and menu bar leave free, wherever the Dock is.
     private func hints(on display: DisplayInfo, cursor c: LogicalPoint) -> OverlayView.Hints {
         let rows = hintRows()
         let size = hintCardSize(rows: rows)
-        let f = display.frame
+        var f = display.frame
+        if let screen = NSScreen.screens.first(where: { $0.displayID == display.id }) {
+            let v = screen.visibleFrame
+            let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+            f = LogicalRect(x: v.minX, y: primaryHeight - v.maxY, width: v.width, height: v.height)
+        }
         let m = DesignTokens.Metrics.hintMargin
         let w = Double(size.width), h = Double(size.height)
         func origin(_ left: Bool) -> LogicalPoint {
