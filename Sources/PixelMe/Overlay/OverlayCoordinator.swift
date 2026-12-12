@@ -25,6 +25,8 @@ final class OverlayCoordinator {
     private let sessionStore = MeasurementSessionStore.standard
     /// ⌥ held: C / S do the opposite of the margin setting, and the outline shows it.
     private var optionHeld = false
+    /// The key tips card moves to the other bottom corner when the pointer comes near it.
+    private var hintsOnLeft = false
     private var frames: [UInt32: LumaBuffer] = [:]
     private var monitor: Any?
     private var toastTimer: Timer?
@@ -225,6 +227,12 @@ final class OverlayCoordinator {
                 if !event.isARepeat { send(.space(true)) }
                 return nil
             }
+            if event.characters == "?" {          // any layout: whatever key types "?"
+                prefs.showHints.toggle()
+                UserDefaults.standard.set(prefs.showHints, forKey: PrefKey.showHints)
+                render()
+                return nil
+            }
             if let input = input(for: event) { send(input) }
             // every other key is swallowed: typing must not leak into other apps
         default:
@@ -307,7 +315,7 @@ final class OverlayCoordinator {
             scene.areas[i].label = look
         }
         let (distance, toast, loupe, crosshair) = (view.distance, view.toast, view.loupe, view.crosshair)
-        view.distance = nil; view.toast = nil; view.loupe = nil; view.crosshair = nil
+        view.distance = nil; view.toast = nil; view.loupe = nil; view.crosshair = nil; view.hints = nil
         scene.chip = nil
         scene.shot = nil       // the ⌥ outline is a preview, not part of the picture
         view.scene = scene
@@ -352,6 +360,54 @@ final class OverlayCoordinator {
         }
     }
 
+    // MARK: key tips
+
+    /// The card's lines for the current tool, keys as typed on this Mac's layout.
+    private func hintRows() -> [HintRow] {
+        func key(_ code: UInt16, _ fallback: String) -> String {
+            KeyboardLayout.character(code, fallback: fallback).uppercased()
+        }
+        let precision = HintRow(keys: [key(KeyCode.toleranceDown, "["), key(KeyCode.toleranceUp, "]")],
+                                action: "Edge precision", detail: model.tolerance.label.capitalized)
+        let hide = HintRow(keys: ["?"], action: "Hide these tips")
+        switch model.mode {
+        case .guide(let axis):
+            let vertical = axis == .vertical
+            return [
+                HintRow(keys: ["Click"], action: vertical ? "Place a vertical guide" : "Place a horizontal guide"),
+                HintRow(keys: ["Tab"], action: vertical ? "Switch to horizontal guides" : "Switch to vertical guides"),
+                HintRow(keys: ["Drag"], action: "Move a placed guide"),
+                HintRow(keys: [key(KeyCode.g, "G"), "Esc"], action: "Back to measuring"),
+                precision, hide,
+            ]
+        case .measure:
+            return [
+                HintRow(keys: [key(KeyCode.g, "G")], action: "Guides: click to place"),
+                HintRow(keys: ["⇧"], action: "Hold for the crosshair"),
+                HintRow(keys: [key(KeyCode.h, "H"), key(KeyCode.v, "V")], action: "Pin the horizontal / vertical distance"),
+                HintRow(keys: ["Drag"], action: "Measure an area"),
+                precision, hide,
+            ]
+        }
+    }
+
+    /// Bottom right of the display, or bottom left while the pointer is near it.
+    private func hints(on display: DisplayInfo, cursor c: LogicalPoint) -> OverlayView.Hints {
+        let rows = hintRows()
+        let size = hintCardSize(rows: rows)
+        let f = display.frame
+        let m = DesignTokens.Metrics.hintMargin
+        let w = Double(size.width), h = Double(size.height)
+        func origin(_ left: Bool) -> LogicalPoint {
+            LogicalPoint(x: left ? f.minX + m : f.maxX - m - w, y: f.maxY - m - h)
+        }
+        func near(_ o: LogicalPoint) -> Bool {
+            c.x > o.x - 60 && c.x < o.x + w + 60 && c.y > o.y - 60
+        }
+        if near(origin(hintsOnLeft)) { hintsOnLeft.toggle() }
+        return .init(rows: rows, origin: origin(hintsOnLeft))
+    }
+
     /// The margin C / S use now: the setting, flipped while ⌥ is held.
     private var shotPadding: Double {
         prefs.screenshotPadding != optionHeld ? DesignTokens.Metrics.screenshotPadding : 0
@@ -392,6 +448,7 @@ final class OverlayCoordinator {
             }
             if here, !panel.isKeyWindow { panel.makeKey() }
 
+            view.hints = here && prefs.showHints ? cursor.map { hints(on: frame.display, cursor: $0) } : nil
             var scene = makeScene(id, display: frame.display, frame: frame, here: here)
             if optionHeld, let sel = model.selection, let a = model.areas.first(where: { $0.id == sel && $0.displayID == id }) {
                 scene.shot = .init(rect: a.rect, padding: shotPadding)

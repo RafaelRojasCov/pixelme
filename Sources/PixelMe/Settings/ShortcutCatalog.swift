@@ -74,6 +74,9 @@ enum ShortcutCatalog {
                 Shortcut(action: "Save that picture (folder in Settings → Screenshots)", keys: [k(KeyCode.s, "S")]),
                 Shortcut(action: "Margin the other way for one picture; the outline shows it", keys: ["Hold ⌥"]),
             ]),
+            ShortcutGroup(title: "Key tips", items: [
+                Shortcut(action: "Hide or show the key tips card", keys: ["?"]),
+            ]),
             ShortcutGroup(title: "Clear and close", items: [
                 Shortcut(action: "Clear everything measured", keys: ["⌘⌫"]),
                 Shortcut(action: "Step back: drag, guide tool, selection, then close", keys: ["Esc"]),

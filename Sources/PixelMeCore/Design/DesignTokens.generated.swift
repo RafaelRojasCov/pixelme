@@ -88,6 +88,14 @@ public enum DesignTokens {
         public static let loupeOffset: Double = 24
         public static let loupeRingWidth: Double = 2
         public static let screenshotPadding: Double = 8
+        public static let hintPadding: Double = 10
+        public static let hintRowHeight: Double = 22
+        public static let hintMargin: Double = 20
+        public static let hintColumnGap: Double = 10
+        public static let hintKeycapPaddingX: Double = 5
+        public static let hintKeycapRadius: Double = 4
+        public static let hintKeycapOpacity: Double = 0.18
+        public static let hintTypeSize: Double = 12
     }
 
     public enum Radius {

@@ -208,6 +208,15 @@ func drawPanel(_ title: String, mock: Mock?, origin: CGPoint) -> (panel: CGRect,
               appearance: AutoContrast.appearance(forBackgroundLuminance: toastLum), style: style)
     drawChip(in: ctx, text: "Frozen", centeredAt: chipAt,
              appearance: AutoContrast.appearance(forBackgroundLuminance: chipLum), style: style)
+    // Key tips card, bottom right.
+    let tips = [HintRow(keys: ["G"], action: "Guides: click to place"),
+                HintRow(keys: ["⇧"], action: "Hold for the crosshair"),
+                HintRow(keys: ["H", "V"], action: "Pin the horizontal / vertical distance"),
+                HintRow(keys: ["´", "+"], action: "Edge precision", detail: "Medium"),
+                HintRow(keys: ["?"], action: "Hide these tips")]
+    let tipsSize = hintCardSize(rows: tips)
+    drawHintCard(in: ctx, rows: tips, origin: CGPoint(x: p.maxX - tipsSize.width - 20, y: p.maxY - tipsSize.height - 70),
+                 style: style)
     ctx.restoreGState()
     return (p, button)
 }

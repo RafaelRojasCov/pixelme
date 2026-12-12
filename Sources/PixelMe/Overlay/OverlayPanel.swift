@@ -130,6 +130,22 @@ final class OverlayView: NSView {
     var loupe: Loupe? { didSet { if loupe != oldValue { invalidateLive() } } }
     /// ⇧ held: crosshair through this point (global).
     var crosshair: LogicalPoint? { didSet { if crosshair != oldValue { invalidateLive() } } }
+
+    /// The key tips card, at a corner of this display.
+    struct Hints: Equatable {
+        var rows: [HintRow]
+        var origin: LogicalPoint
+    }
+    var hints: Hints? {
+        didSet {
+            guard hints != oldValue else { return }
+            for h in [oldValue, hints].compactMap({ $0 }) { setNeedsDisplay(hintRect(h).insetBy(dx: -40, dy: -40)) }
+        }
+    }
+
+    private func hintRect(_ h: Hints) -> CGRect {
+        CGRect(origin: local(h.origin), size: hintCardSize(rows: h.rows))
+    }
     /// This display's captured colour frame, for the loupe. Dropped with the panel.
     var image: CGImage?
     var scene = Scene() { didSet { if scene != oldValue { invalidate(from: oldValue, to: scene) } } }
@@ -348,6 +364,9 @@ final class OverlayView: NSView {
                       appearance: .dark, style: style)
         }
         // toast and chips
+        if let h = hints {
+            drawHintCard(in: ctx, rows: h.rows, origin: local(h.origin), style: style)
+        }
         if let chip = scene.chip {
             drawChip(in: ctx, text: chip, centeredAt: CGPoint(x: bounds.midX, y: 40), style: style)
         }

@@ -20,6 +20,7 @@ enum PrefKey {
     static let screenshotDownscale = "app.pixelme.screenshotDownscale"
     static let screenshotSound = "app.pixelme.screenshotSound"
     static let disabledApps = "app.pixelme.disabledApps"        // [bundle id]
+    static let showHints = "app.pixelme.showHints"              // key tips card while measuring
 }
 
 enum LabelStyle: String, CaseIterable { case auto, dark, light }
@@ -39,6 +40,7 @@ struct Prefs {
     var screenshotDownscale = false
     var screenshotSound = true
     var disabledApps: [String] = []
+    var showHints = true
 
     static var current: Prefs {
         let d = UserDefaults.standard
@@ -57,6 +59,7 @@ struct Prefs {
         p.screenshotDownscale = bool(PrefKey.screenshotDownscale, false)
         p.screenshotSound = bool(PrefKey.screenshotSound, true)
         p.disabledApps = d.stringArray(forKey: PrefKey.disabledApps) ?? []
+        p.showHints = bool(PrefKey.showHints, true)
         return p
     }
 

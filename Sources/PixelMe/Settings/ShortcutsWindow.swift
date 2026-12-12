@@ -11,7 +11,7 @@ final class ShortcutsWindowController: NSWindowController {
     init() {
         let window = NSWindow(contentViewController: NSHostingController(rootView: ShortcutsSheet()))
         window.title = "PixelMe Keyboard Shortcuts"
-        window.styleMask = [.titled, .closable]
+        window.styleMask = [.titled, .closable, .resizable]
         window.isReleasedWhenClosed = false
         super.init(window: window)
     }
@@ -22,6 +22,7 @@ final class ShortcutsWindowController: NSWindowController {
         // Rebuild so a changed hotkey or keyboard layout shows up.
         window?.contentViewController = NSHostingController(rootView: ShortcutsSheet())
         NSApp.activate()
+        window?.fitOnScreen()
         window?.center()
         window?.level = .floating          // an accessory app's window otherwise opens behind
         window?.orderFrontRegardless()
@@ -47,8 +48,18 @@ struct ShortcutsSheet: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
+        // Scrolls inside a fixed height instead of growing past the screen.
+        .frame(minWidth: 480, idealWidth: 520, maxWidth: 720, minHeight: 300, idealHeight: 460)
+    }
+}
+
+extension NSWindow {
+    /// Never taller than the screen it opens on (small laptops, big text sizes).
+    func fitOnScreen() {
+        guard let visible = (screen ?? NSScreen.main)?.visibleFrame else { return }
+        var f = frame
+        let maxHeight = visible.height - 40
+        if f.height > maxHeight { f.size.height = maxHeight; setFrame(f, display: false) }
     }
 }
 

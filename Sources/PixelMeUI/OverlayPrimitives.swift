@@ -357,6 +357,95 @@ public func drawToast(in ctx: CGContext, text: String, centeredAt c: CGPoint,
     return rect
 }
 
+// MARK: - Key tips card
+
+/// One line of the key tips card: keycaps, then what they do.
+public struct HintRow: Equatable, Sendable {
+    public var keys: [String]
+    public var action: String
+    public var detail: String?      // muted, after the action (e.g. the current tolerance)
+
+    public init(keys: [String], action: String, detail: String? = nil) {
+        self.keys = keys
+        self.action = action
+        self.detail = detail
+    }
+}
+
+private func hintLine(_ text: String, tone: LabelRun.Tone = .primary, weight: NSFont.Weight = .regular,
+                      appearance: LabelAppearance) -> CTLine {
+    makeLine([LabelRun(text, tone)], appearance: appearance, size: DesignTokens.Metrics.hintTypeSize, weight: weight)
+}
+
+private func lineWidth(_ l: CTLine) -> Double { CTLineGetTypographicBounds(l, nil, nil, nil) }
+
+private func keysWidth(_ keys: [String], appearance: LabelAppearance) -> Double {
+    let px = DesignTokens.Metrics.hintKeycapPaddingX
+    let caps = keys.map { lineWidth(hintLine($0, weight: .semibold, appearance: appearance)) + 2 * px }
+    return caps.reduce(0, +) + Double(max(0, keys.count - 1)) * px
+}
+
+private func actionRuns(_ r: HintRow) -> [LabelRun] {
+    var runs = [LabelRun(r.action)]
+    if let d = r.detail { runs.append(LabelRun("  \(d)", .muted)) }
+    return runs
+}
+
+public func hintCardSize(rows: [HintRow], appearance: LabelAppearance = .dark) -> CGSize {
+    let m = DesignTokens.Metrics.self
+    let keyCol = rows.map { keysWidth($0.keys, appearance: appearance) }.max() ?? 0
+    let actionCol = rows.map {
+        lineWidth(makeLine(actionRuns($0), appearance: appearance, size: m.hintTypeSize, weight: .regular))
+    }.max() ?? 0
+    return CGSize(width: (2 * m.hintPadding + keyCol + m.hintColumnGap + actionCol).rounded(.up),
+                  height: 2 * m.hintPadding + Double(rows.count) * m.hintRowHeight)
+}
+
+/// The card of common keys shown in a corner while measuring.
+public func drawHintCard(in ctx: CGContext, rows: [HintRow], origin: CGPoint,
+                         appearance: LabelAppearance = .dark, style: OverlayStyle) {
+    let m = DesignTokens.Metrics.self
+    let size = hintCardSize(rows: rows, appearance: appearance)
+    let rect = CGRect(origin: origin, size: size)
+    let bg = appearance == .dark ? DesignTokens.Overlay.labelBg : DesignTokens.Overlay.labelBgLight
+    let fg = appearance == .dark ? DesignTokens.Overlay.labelText : DesignTokens.Overlay.labelTextLight
+    let radius = 2 * m.hintKeycapRadius
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: 12), blur: 32, color: RGBA(r: 16 / 255, g: 24 / 255, b: 40 / 255, a: 0.16).cgColor)
+    ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+    ctx.setFillColor(bg.withAlpha(style.labelOpacity).cgColor)
+    ctx.fillPath()
+    ctx.restoreGState()
+
+    let keyCol = rows.map { keysWidth($0.keys, appearance: appearance) }.max() ?? 0
+    let px = m.hintKeycapPaddingX
+    let capHeight = m.hintRowHeight - 6
+    ctx.saveGState()
+    ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)   // flipped context
+    for (i, row) in rows.enumerated() {
+        let midY = rect.minY + m.hintPadding + (Double(i) + 0.5) * m.hintRowHeight
+        var x = rect.minX + m.hintPadding
+        for key in row.keys {
+            let line = hintLine(key, weight: .semibold, appearance: appearance)
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            let w = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            let cap = CGRect(x: x, y: midY - capHeight / 2, width: w + 2 * px, height: capHeight)
+            ctx.addPath(CGPath(roundedRect: cap, cornerWidth: m.hintKeycapRadius, cornerHeight: m.hintKeycapRadius, transform: nil))
+            ctx.setFillColor(fg.withAlpha(m.hintKeycapOpacity).cgColor)
+            ctx.fillPath()
+            ctx.textPosition = CGPoint(x: x + px, y: midY + (ascent - descent) / 2)
+            CTLineDraw(line, ctx)
+            x += cap.width + px
+        }
+        let line = makeLine(actionRuns(row), appearance: appearance, size: m.hintTypeSize, weight: .regular)
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        ctx.textPosition = CGPoint(x: rect.minX + m.hintPadding + keyCol + m.hintColumnGap, y: midY + (ascent - descent) / 2)
+        CTLineDraw(line, ctx)
+    }
+    ctx.restoreGState()
+}
+
 /// Small status chip, e.g. "Frozen" at the top centre of a display.
 @discardableResult
 public func drawChip(in ctx: CGContext, text: String, centeredAt c: CGPoint,

@@ -22,7 +22,7 @@ final class SettingsWindowController: NSWindowController {
         let root = SettingsView(selection: selection)
         let window = NSWindow(contentViewController: NSHostingController(rootView: root))
         window.title = "PixelMe Settings"
-        window.styleMask = [.titled, .closable]
+        window.styleMask = [.titled, .closable, .resizable]
         window.isReleasedWhenClosed = false
         super.init(window: window)
     }
@@ -32,6 +32,7 @@ final class SettingsWindowController: NSWindowController {
     func show(_ tab: SettingsTab) {
         selection.tab = tab
         NSApp.activate()
+        window?.fitOnScreen()
         window?.center()
         window?.level = .floating          // an accessory app's window otherwise opens behind
         window?.orderFrontRegardless()
@@ -62,8 +63,8 @@ struct SettingsView: View {
                 .tabItem { Label("Shortcuts", systemImage: "keyboard") }
                 .tag(SettingsTab.shortcuts)
         }
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        // Fixed, scrolling height: the Shortcuts tab is taller than a laptop screen.
+        .frame(minWidth: 480, idealWidth: 480, maxWidth: 640, minHeight: 320, idealHeight: 460)
     }
 }
 
@@ -128,6 +129,7 @@ struct AppearanceTab: View {
     @AppStorage(PrefKey.showUnits) private var showUnits = true
     @AppStorage(PrefKey.showAspectRatio) private var showAspectRatio = false
     @AppStorage(PrefKey.showSizeIndicators) private var showSizeIndicators = false
+    @AppStorage(PrefKey.showHints) private var showHints = true
 
     var body: some View {
         Form {
@@ -144,6 +146,9 @@ struct AppearanceTab: View {
                 Toggle("Show “pt” after numbers", isOn: $showUnits)
                 Toggle("Show the aspect ratio of areas", isOn: $showAspectRatio)
                 Toggle("Show width and height marks on areas", isOn: $showSizeIndicators)
+                Toggle("Show key tips in a corner while measuring", isOn: $showHints)
+                Text("Press ? while measuring to hide or show them.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             Section {
                 Text("Changes apply the next time you start measuring.")
