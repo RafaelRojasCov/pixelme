@@ -80,8 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openPreferences() {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         PreferencesWindowController.shared.showWindow(nil)
+        PreferencesWindowController.shared.window?.orderFrontRegardless()
     }
 
     // MARK: S15 permissions
@@ -92,9 +93,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = PermissionsOnboardingWindowController(missingPermissions: [.screenRecording],
                                                                provider: permissions)
         onboarding = controller
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         controller.showWindow(nil)
-        controller.window?.makeKeyAndOrderFront(nil)
+        controller.window?.level = .floating          // an accessory app's window otherwise opens behind
+        controller.window?.center()
+        controller.window?.orderFrontRegardless()
+        controller.window?.makeKey()
     }
 
     private func showCaptureError(_ error: Error) {
@@ -105,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         alert.messageText = "PixelMe couldn't start measuring"
         alert.informativeText = String(describing: error)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         alert.runModal()
     }
 }

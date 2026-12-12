@@ -1,24 +1,24 @@
 feature,area,priority,original,clone,notes
-Menu bar app with no Dock window by default,shell,must,yes,no,S01
-Global hotkey opens the measuring overlay,shell,must,yes,no,S02; F01
-Full-screen overlay across all apps spaces and full-screen windows,overlay,must,yes,no,S02-S08; hard part 2
-Multiple displays and mixed Retina scale factors,overlay,must,yes,no,"site ""Retina ready""; values in points"
-Distance tool: live horizontal and vertical distance to nearest edges,distance,must,yes,no,S02; F01
-Dimension label pill near cursor with W x H,distance,must,yes,no,S02; components
+Menu bar app with no Dock window by default,shell,must,yes,partial,S01; M1: Measure / Screen Recording Access / Settings / Quit; tolerance submenu and Clear All come in M2
+Global hotkey opens the measuring overlay,shell,must,yes,partial,S02; F01; M1: Ctrl-Opt-M via KeyboardShortcuts (no Accessibility needed); awaiting first hands-on run
+Full-screen overlay across all apps spaces and full-screen windows,overlay,must,yes,partial,"S02-S08; hard part 2; M1: non-activating panel per display at popUpMenu level, joins all Spaces; full-screen apps not yet tried"
+Multiple displays and mixed Retina scale factors,overlay,must,yes,partial,"site ""Retina ready""; values in points; M1: one capture + panel per display, scale read from the frame; unit-tested, not tried on 2 displays"
+Distance tool: live horizontal and vertical distance to nearest edges,distance,must,yes,partial,S02; F01; M1: EdgeScanner + overlay; 10 unit tests; measures a still frame taken at activation (live stream = M3)
+Dimension label pill near cursor with W x H,distance,must,yes,partial,"S02; components; M1: label flips at screen edges, auto contrast; awaiting hands-on run"
 Hold horizontal or vertical measurement on screen (H / V),distance,must,yes,no,review thesweetbits; F01
-Copy measurement to clipboard,export,must,yes,no,site; F01
-Esc cancels selection and closes overlay,overlay,must,yes,no,changelog 2.0
+Copy measurement to clipboard,export,must,yes,partial,"site; F01; M1: Cmd-C copies ""W × H"" with toast; formats in M4"
+Esc cancels selection and closes overlay,overlay,must,yes,partial,changelog 2.0; M1: Esc closes; layering (drag/selection first) arrives with the area tool in M2
 Area tool: drag a box and it snaps to the object bounds,area,must,yes,no,S03; F02
-Tolerance control for shadows and low contrast edges,area,must,yes,no,site; menu bar per Setapp; 1.1
+Tolerance control for shadows and low contrast edges,area,must,yes,partial,"site; menu bar per Setapp; 1.1; M1: 4 levels, [ and ] keys with toast; menu bar submenu in M2"
 Select without snapping (right-drag or hold Cmd),area,must,yes,no,changelog 2.0 and 2.5.2
 Measure multiple objects at once,area,must,yes,no,S03; F03
 Guide tool: add horizontal and vertical guides,guides,must,yes,no,S04; F04
 Distance shown between guides,guides,must,yes,no,site
 Guides snap to screen elements,guides,must,yes,no,site; 2.6
 Clear all measurements,overlay,must,yes,no,changelog 2.3
-Screen Recording permission onboarding,onboarding,must,yes,no,S15; F08
-Never lock the Mac: guaranteed exit from overlay,overlay,must,no,no,our addition; Setapp reviews report lock-ups on macOS 27
-Preferences window,preferences,must,yes,no,S09-S14
+Screen Recording permission onboarding,onboarding,must,yes,partial,"S15; F08; M1: S15 window (own copy), opens System Settings, Reopen button; no auto-detect of the grant yet"
+Never lock the Mac: guaranteed exit from overlay,overlay,must,no,partial,our addition; Setapp reviews report lock-ups on macOS 27; M1: no event taps; Esc + hotkey close; watchdog ends the process after a 2 s main-thread stall. Stall path not yet exercised
+Preferences window,preferences,must,yes,partial,S09-S14; old AppKit stub kept reachable from the menu; S09-S14 SwiftUI rebuild in M2
 Licence key activation and seat check,licensing,must,yes,no,S14; F11; own provider not theirs
 Crosshair mode while holding Shift,crosshair,should,yes,no,S05; changelog 1.3
 Move rectangle with Space or Shift-drag,area,should,yes,no,changelog 1.3 and 2.0
@@ -37,7 +37,7 @@ Freeze screen to measure moving content,overlay,should,yes,no,changelog 1.2
 Customise every shortcut including F-keys,shortcuts,should,yes,no,S11; 2.0 and 2.3.2
 Disable global hotkey in selected apps,shortcuts,should,yes,no,changelog 2.3.4
 Appearance: light/dark and custom colours,appearance,should,yes,no,S10; site
-Auto contrast labels and show/hide units and cursor,appearance,should,yes,no,changelog 2.0
+Auto contrast labels and show/hide units and cursor,appearance,should,yes,partial,changelog 2.0; M1: auto contrast on labels and toast; units/cursor toggles in M3
 Restore previous measurement session,session,should,yes,no,F10; changelog 2.6
 Onboarding tutorial on a practice canvas,onboarding,could,yes,no,S16; 2.0
 Right-click context menu on an object,area,could,yes,no,S07; 2.6; Ctrl-click too (2.5.4)
