@@ -42,6 +42,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { await ShareableContentCache.shared.invalidate() }
         }
 
+        // Apps that keep the start shortcut for themselves (Settings → Shortcuts).
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateHotkeyForFrontApp() }
+        }
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateHotkeyForFrontApp() }
+        }
+
         DiagnosticsLog.write("launched from \(Bundle.main.bundlePath)")
         Task { @MainActor in
             if await !ScreenAccess.check() { showOnboarding() }
@@ -54,6 +64,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if await ScreenAccess.check() { measureRequested() } else { showOnboarding() }
         }
         return false
+    }
+
+    private var hotkeyDisabledFor: String?
+
+    /// Turn the start shortcut off while an app from the list is in front, so the key reaches it.
+    private func updateHotkeyForFrontApp() {
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let list = UserDefaults.standard.stringArray(forKey: PrefKey.disabledApps) ?? []
+        let blocked = front.flatMap { list.contains($0) ? $0 : nil }
+        guard blocked != hotkeyDisabledFor else { return }
+        if blocked != nil { KeyboardShortcuts.disable(.measure) } else { KeyboardShortcuts.enable(.measure) }
+        hotkeyDisabledFor = blocked
+        DiagnosticsLog.write(blocked.map { "start shortcut off while \($0) is in front" } ?? "start shortcut on")
     }
 
     // MARK: S01 menu bar
