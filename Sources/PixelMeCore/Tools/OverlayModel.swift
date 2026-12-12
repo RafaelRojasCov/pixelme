@@ -129,8 +129,11 @@ public struct OverlayModel: Equatable, Sendable {
 
         case .press(let p, let raw):
             cursor = p
-            // Grabbing a placed guide moves it, in any tool.
-            if let g = guideHit(at: p) {
+            // Grabbing a placed guide moves it. While placing guides, only one of the
+            // same direction can be grabbed, so a new guide can go right next to a crossing one.
+            var placingAxis: GuideAxis?
+            if case .guide(let a) = mode { placingAxis = a }
+            if let g = guideHit(at: p, axis: placingAxis) {
                 selection = g.id
                 guideDrag = GuideDrag(id: g.id, original: g.position)
                 distance = nil
@@ -303,8 +306,8 @@ public struct OverlayModel: Equatable, Sendable {
     }
 
     /// The guide under a press (within 4 pt), last placed first.
-    private func guideHit(at p: LogicalPoint) -> MeasureGuide? {
-        guides.last { abs(($0.axis == .vertical ? p.x : p.y) - $0.position) <= 4 }
+    private func guideHit(at p: LogicalPoint, axis: GuideAxis? = nil) -> MeasureGuide? {
+        guides.last { (axis == nil || $0.axis == axis) && abs(($0.axis == .vertical ? p.x : p.y) - $0.position) <= 4 }
     }
 
     /// Put a dragged guide where it would snap near `p`, and show that in the loupe.

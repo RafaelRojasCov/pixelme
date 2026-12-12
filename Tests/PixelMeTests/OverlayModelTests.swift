@@ -271,6 +271,19 @@ final class OverlayModelTests: XCTestCase {
         XCTAssertTrue(m.areas.isEmpty, "moving a guide doesn't draw an area")
     }
 
+    func testPlacingAGuideNextToACrossingOneDoesNotGrabIt() {
+        var m = OverlayModel()
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.press(pt(50, 5), raw: false), pixels: pixels)          // vertical at 50
+        m.apply(.press(pt(51, 5), raw: false), pixels: pixels)          // same direction, on it: grabs
+        XCTAssertNotNil(m.guideDrag)
+        m.apply(.release(pt(51, 5), raw: false), pixels: pixels)
+        m.apply(.toggleGuideAxis, pixels: pixels)
+        m.apply(.press(pt(51, 50), raw: false), pixels: pixels)         // horizontal, near the vertical: places
+        XCTAssertNil(m.guideDrag)
+        XCTAssertEqual(m.guides.map(\.axis), [.vertical, .horizontal])
+    }
+
     func testEscapeDuringAGuideDragPutsItBack() {
         var m = OverlayModel()
         m.apply(.guideTool, pixels: pixels)
