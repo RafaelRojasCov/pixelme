@@ -91,7 +91,7 @@ final class OverlayCoordinator {
         for screen in screens {
             guard let frame = frames[screen.displayID] else { continue }
             let panel = OverlayPanel(screen: screen, display: frame.display)
-            panel.overlayView.units = prefs.units(scale: frame.display.scale)
+            panel.overlayView.showUnits = prefs.showUnits
             panel.overlayView.measureColor = prefs.measureColor
             panel.overlayView.guideColor = prefs.guideColor
             panel.overlayView.image = images[screen.displayID]
@@ -101,7 +101,6 @@ final class OverlayCoordinator {
         isActive = true
         watchdog.arm()
         model.tolerance = tolerance
-        model.unit = prefs.unit
         monitor = NSEvent.addLocalMonitorForEvents(matching: [
             .mouseMoved, .keyDown, .keyUp, .flagsChanged,
             .leftMouseDown, .leftMouseDragged, .leftMouseUp,
@@ -180,7 +179,7 @@ final class OverlayCoordinator {
             let scene = makeScene(display.id, display: display, frame: nil, here: false)
             guard !(scene.areas.isEmpty && scene.guides.isEmpty && scene.held.isEmpty) else { continue }
             let panel = OverlayPanel(screen: screen, display: display, interactive: false)
-            panel.overlayView.units = prefs.units(scale: display.scale)
+            panel.overlayView.showUnits = prefs.showUnits
             panel.overlayView.measureColor = prefs.measureColor
             panel.overlayView.guideColor = prefs.guideColor
             panel.overlayView.scene = scene
@@ -632,8 +631,7 @@ final class OverlayCoordinator {
     // MARK: VoiceOver
 
     private func spoken(_ r: DistanceResult) -> String {
-        let u = UnitDisplay(unit: prefs.unit, scale: lookup(r.cursor)?.scale ?? 2)
-        return "Width \(u.text(r.width)) \(prefs.unit.spoken), height \(u.text(r.height)) \(prefs.unit.spoken)"
+        "Width \(MeasureFormat.points(r.width)) points, height \(MeasureFormat.points(r.height)) points"
     }
 
     /// At most two announcements a second while the cursor moves.

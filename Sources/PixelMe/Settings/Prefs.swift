@@ -7,8 +7,7 @@ import PixelMeCore
 
 enum PrefKey {
     static let tolerance = "app.pixelme.tolerance"
-    static let showUnits = "app.pixelme.showUnits"              // the unit label after numbers
-    static let unit = "app.pixelme.unit"                        // MeasureUnit raw value
+    static let showUnits = "app.pixelme.showUnits"
     static let showAspectRatio = "app.pixelme.showAspectRatio"
     static let showSizeIndicators = "app.pixelme.showSizeIndicators"
     static let labelStyle = "app.pixelme.labelStyle"            // auto | dark | light
@@ -29,7 +28,6 @@ enum LabelStyle: String, CaseIterable { case auto, dark, light }
 /// A snapshot of the settings the overlay uses.
 struct Prefs {
     var showUnits = true
-    var unit = MeasureUnit.points
     var showAspectRatio = false
     var showSizeIndicators = false
     var labelStyle = LabelStyle.auto
@@ -49,7 +47,6 @@ struct Prefs {
         var p = Prefs()
         func bool(_ k: String, _ def: Bool) -> Bool { d.object(forKey: k) as? Bool ?? def }
         p.showUnits = bool(PrefKey.showUnits, true)
-        p.unit = d.string(forKey: PrefKey.unit).flatMap(MeasureUnit.init(rawValue:)) ?? .points
         p.showAspectRatio = bool(PrefKey.showAspectRatio, false)
         p.showSizeIndicators = bool(PrefKey.showSizeIndicators, false)
         p.labelStyle = d.string(forKey: PrefKey.labelStyle).flatMap(LabelStyle.init) ?? .auto
@@ -64,11 +61,6 @@ struct Prefs {
         p.disabledApps = d.stringArray(forKey: PrefKey.disabledApps) ?? []
         p.showHints = bool(PrefKey.showHints, true)
         return p
-    }
-
-    /// Labels on a display with this pixel scale.
-    func units(scale: Double) -> UnitDisplay {
-        UnitDisplay(unit: unit, scale: scale, showSuffix: showUnits)
     }
 
     /// Label pill for a background: the user's fixed choice, or auto contrast.
