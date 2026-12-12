@@ -98,7 +98,7 @@ struct GeneralTab: View {
                         Text(t.label.capitalized).tag(t.rawValue)
                     }
                 }
-                Text("Higher tolerance looks past faint borders. Change it while measuring with \(toleranceKeys).")
+                Text("Higher tolerance looks past faint borders. “Ignore patterns” looks past textured backgrounds, doodles, text and thin lines, and stops where a different colour area starts. Change it while measuring with \(toleranceKeys).")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

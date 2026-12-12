@@ -13,6 +13,9 @@ public enum Tolerance: Int, CaseIterable, Codable, Sendable, Comparable {
     case medium
     /// Ignores shadows, soft gradients and anti-aliasing.
     case high
+    /// Looks past thin strokes (textured wallpapers, doodles, text, hairlines) and
+    /// stops where a different area starts, comparing colour. See PatternScanner.
+    case patterns
 
     /// Largest grey-level difference (0...255) still treated as "the same".
     public var lumaThreshold: Int {
@@ -20,13 +23,13 @@ public enum Tolerance: Int, CaseIterable, Codable, Sendable, Comparable {
         case .zero: return 0
         case .low: return 6
         case .medium: return 16
-        case .high: return 36
+        case .high, .patterns: return 36
         }
     }
 
     public static func < (a: Tolerance, b: Tolerance) -> Bool { a.rawValue < b.rawValue }
 
-    public var raised: Tolerance { Tolerance(rawValue: min(rawValue + 1, Tolerance.high.rawValue))! }
+    public var raised: Tolerance { Tolerance(rawValue: min(rawValue + 1, Tolerance.patterns.rawValue))! }
     public var lowered: Tolerance { Tolerance(rawValue: max(rawValue - 1, Tolerance.zero.rawValue))! }
 }
 
@@ -51,6 +54,7 @@ public enum EdgeScanner {
     /// Returns nil when the point is not on this buffer's display.
     public static func distances(at point: LogicalPoint, in buffer: LumaBuffer,
                                  tolerance: Tolerance) -> DistanceResult? {
+        if tolerance == .patterns { return PatternScanner.distances(at: point, in: buffer) }
         guard let (cx, cy) = buffer.pixel(at: point) else { return nil }
         let start = Int(buffer[cx, cy])
         let t = tolerance.lumaThreshold

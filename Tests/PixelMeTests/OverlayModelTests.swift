@@ -251,9 +251,9 @@ final class OverlayModelTests: XCTestCase {
     }
 
     func testToleranceStepsAndStopsAtTheEnds() {
-        var m = OverlayModel(tolerance: .high)
-        XCTAssertEqual(m.apply(.toleranceUp, pixels: pixels), [.toast("Tolerance: high")])
-        XCTAssertEqual(m.apply(.toleranceDown, pixels: pixels), [.toleranceChanged(.medium), .toast("Tolerance: medium")])
+        var m = OverlayModel(tolerance: .patterns)
+        XCTAssertEqual(m.apply(.toleranceUp, pixels: pixels), [.toast("Tolerance: ignore patterns")])
+        XCTAssertEqual(m.apply(.toleranceDown, pixels: pixels), [.toleranceChanged(.high), .toast("Tolerance: high")])
     }
 
     func testDraggingAGuideMovesItAndSnaps() throws {

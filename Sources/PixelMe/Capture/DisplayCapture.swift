@@ -135,7 +135,27 @@ struct DisplayCapture {
         guard ok else { return nil }
         var info = display
         info.scale = Double(w) / display.frame.size.width
-        return LumaBuffer(width: w, height: h, pixels: pixels, display: info)
+        var buffer = LumaBuffer(width: w, height: h, pixels: pixels, display: info)
+        // Colour for the "ignore patterns" level, converted only if that level is used.
+        buffer.colors = ColorPlane(width: w, height: h) { rgba(from: image) }
+        return buffer
+    }
+
+    /// The frame as RGBA 8-bit sRGB, row 0 at the top.
+    static func rgba(from image: CGImage) -> ColorPlane.Pixels? {
+        let w = image.width, h = image.height
+        guard let srgb = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let ok = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .none
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        let start = Date()
+        defer { DiagnosticsLog.write("colour frame ready in \(Int(Date().timeIntervalSince(start) * 1000)) ms") }
+        return ok ? (bytes, w * 4) : nil
     }
 }
 

@@ -64,7 +64,7 @@ final class EdgeScannerTests: XCTestCase {
 
     func testToleranceSteps() {
         XCTAssertEqual(Tolerance.zero.lowered, .zero)
-        XCTAssertEqual(Tolerance.high.raised, .high)
+        XCTAssertEqual(Tolerance.patterns.raised, .patterns)
         XCTAssertEqual(Tolerance.low.raised, .medium)
         XCTAssertTrue(Tolerance.zero.lumaThreshold < Tolerance.high.lumaThreshold)
     }

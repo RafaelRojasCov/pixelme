@@ -39,7 +39,7 @@ public enum ObjectSnapper {
         case .zero: return 0
         case .low: return 4
         case .medium: return 8
-        case .high: return 16
+        case .high, .patterns: return 16
         }
     }
 

@@ -44,3 +44,10 @@ Tests: 107, all passing. Mistake on the way: one commit (f069e13) went in with 2
 - Swift language mode stays 5 (tools-version 5.9). Moving to Swift 6 mode is mechanical but touches every legacy file; do it with the M2 rewrite of `EdgeDetector` / `SnapEngine`.
 - The old `DetectionTolerance` (Sobel code) and the new `Tolerance` (EdgeScanner) coexist until M2 replaces snapping.
 - One still frame per activation instead of a live `SCStream`. Simpler and faster to open; content that changes while the overlay is up is measured as it was. The live stream lands with the freeze toggle in M3.
+
+## After M3: hands-on fixes (2026-12-12)
+
+| item | status | notes |
+| --- | --- | --- |
+| Guide tool: guide under the landing spot | done | Between 4 and 5 pt from a guide on an edge the preview snapped onto it while the grab missed it, so a click stacked an invisible copy and the drag moved nothing. Hover now covers that guide and the press grabs it. |
+| Tolerance "ignore patterns" (5th level) | done | Brightness can't separate doodle wallpapers from real boundaries (WhatsApp: border +13, doodles −14, green bubble the same grey as the beige). The new level compares colour and only stops where the new colour fills a 6 × 7 px block, so strokes, text and hairlines are skipped. Colour is converted lazily, once per capture. Area snapping still uses brightness at this level (treated as high). |

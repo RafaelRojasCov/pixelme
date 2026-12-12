@@ -16,6 +16,9 @@ public struct LumaBuffer: Sendable {
     public let pixels: [UInt8]
     /// The display this frame belongs to: its global frame and scale.
     public let display: DisplayInfo
+    /// The same frame in colour, when the capture provides it (used by the
+    /// "ignore patterns" level; converted on first use).
+    public var colors: ColorPlane?
 
     public init(width: Int, height: Int, bytesPerRow: Int? = nil, pixels: [UInt8], display: DisplayInfo) {
         let bpr = bytesPerRow ?? width
