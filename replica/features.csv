@@ -1,12 +1,12 @@
 feature,area,priority,original,clone,notes
 Menu bar app with no Dock window by default,shell,must,yes,partial,S01; M1: Measure / Screen Recording Access / Settings / Quit; tolerance submenu and Clear All come in M2
-Global hotkey opens the measuring overlay,shell,must,yes,partial,S02; F01; M1: Ctrl-Opt-M via KeyboardShortcuts (no Accessibility needed); awaiting first hands-on run
+Global hotkey opens the measuring overlay,shell,must,yes,yes,S02; F01; M1: Ctrl-Opt-M via KeyboardShortcuts (no Accessibility needed); confirmed hands-on 2026-12-12
 Full-screen overlay across all apps spaces and full-screen windows,overlay,must,yes,partial,"S02-S08; hard part 2; M1: non-activating panel per display at popUpMenu level, joins all Spaces; full-screen apps not yet tried"
 Multiple displays and mixed Retina scale factors,overlay,must,yes,partial,"site ""Retina ready""; values in points; M1: one capture + panel per display, scale read from the frame; unit-tested, not tried on 2 displays"
-Distance tool: live horizontal and vertical distance to nearest edges,distance,must,yes,partial,S02; F01; M1: EdgeScanner + overlay; 10 unit tests; measures a still frame taken at activation (live stream = M3)
-Dimension label pill near cursor with W x H,distance,must,yes,partial,"S02; components; M1: label flips at screen edges, auto contrast; awaiting hands-on run"
+Distance tool: live horizontal and vertical distance to nearest edges,distance,must,yes,yes,S02; F01; M1: EdgeScanner + overlay; 10 unit tests; measures a still frame taken at activation (live stream = M3); confirmed hands-on 2026-12-12
+Dimension label pill near cursor with W x H,distance,must,yes,yes,"S02; components; M1: label flips at screen edges, auto contrast; confirmed hands-on 2026-12-12"
 Hold horizontal or vertical measurement on screen (H / V),distance,must,yes,no,review thesweetbits; F01
-Copy measurement to clipboard,export,must,yes,partial,"site; F01; M1: Cmd-C copies ""W × H"" with toast; formats in M4"
+Copy measurement to clipboard,export,must,yes,yes,"site; F01; M1: Cmd-C copies ""W × H"" with toast; formats in M4; confirmed hands-on 2026-12-12"
 Esc cancels selection and closes overlay,overlay,must,yes,partial,changelog 2.0; M1: Esc closes; layering (drag/selection first) arrives with the area tool in M2
 Area tool: drag a box and it snaps to the object bounds,area,must,yes,no,S03; F02
 Tolerance control for shadows and low contrast edges,area,must,yes,partial,"site; menu bar per Setapp; 1.1; M1: 4 levels, [ and ] keys with toast; menu bar submenu in M2"
