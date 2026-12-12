@@ -87,7 +87,7 @@ final class OverlayCoordinator {
         watchdog.arm()
         model.tolerance = tolerance
         monitor = NSEvent.addLocalMonitorForEvents(matching: [
-            .mouseMoved, .keyDown,
+            .mouseMoved, .keyDown, .flagsChanged,
             .leftMouseDown, .leftMouseDragged, .leftMouseUp,
             .rightMouseDown, .rightMouseDragged, .rightMouseUp,
         ]) { [weak self] event in
@@ -147,6 +147,9 @@ final class OverlayCoordinator {
             send(.release(p, raw: raw))
         case .rightMouseUp:
             send(.release(p, raw: true))
+        case .flagsChanged:
+            let shift = event.modifierFlags.contains(.shift)
+            if shift != model.crosshair { send(.crosshair(shift)) }
         case .keyDown:
             if let input = input(for: event) { send(input) }
             // every other key is swallowed: typing must not leak into other apps
@@ -172,6 +175,12 @@ final class OverlayCoordinator {
         case (KeyCode.tab, []): return .toggleGuideAxis
         case (KeyCode.toleranceDown, []): return .toleranceDown   // [ on US, ´ on Spanish
         case (KeyCode.toleranceUp, []): return .toleranceUp       // ] on US, + on Spanish
+        case (KeyCode.c, []): return .screenshot(save: false)
+        case (KeyCode.s, []): return .screenshot(save: true)
+        case (KeyCode.left, let f) where f.isSubset(of: .shift): return .nudge(dx: f.isEmpty ? -1 : -10, dy: 0)
+        case (KeyCode.right, let f) where f.isSubset(of: .shift): return .nudge(dx: f.isEmpty ? 1 : 10, dy: 0)
+        case (KeyCode.up, let f) where f.isSubset(of: .shift): return .nudge(dx: 0, dy: f.isEmpty ? -1 : -10)
+        case (KeyCode.down, let f) where f.isSubset(of: .shift): return .nudge(dx: 0, dy: f.isEmpty ? 1 : 10)
         default: return nil
         }
     }
@@ -199,6 +208,8 @@ final class OverlayCoordinator {
                 showToast(text)
             case .toleranceChanged(let t):
                 tolerance = t
+            case .screenshot(let id, let save):
+                screenshot(id, save: save)
             }
         }
     }
@@ -207,6 +218,56 @@ final class OverlayCoordinator {
         let m = NSEvent.mouseLocation
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         return ScreenSpace.topLeft(fromAppKit: LogicalPoint(x: m.x, y: m.y), primaryHeight: primaryHeight)
+    }
+
+    // MARK: screenshots (C copies, S saves to the Desktop)
+
+    private func screenshot(_ id: UUID, save: Bool) {
+        guard let area = model.areas.first(where: { $0.id == id }), let panel = panels[area.displayID] else { return }
+        let view = panel.overlayView
+        // Draw the area as a finished measurement: no handles, size label on.
+        var scene = view.scene
+        let look = frames[area.displayID].map { labelLook(id, for: area.rect, in: $0) } ?? .dark
+        if let i = scene.areas.firstIndex(where: { $0.rect == area.rect }) {
+            scene.areas[i].state = area.snapped ? .snapped : .raw
+            scene.areas[i].label = look
+        }
+        let (distance, toast, loupe, crosshair) = (view.distance, view.toast, view.loupe, view.crosshair)
+        view.distance = nil; view.toast = nil; view.loupe = nil; view.crosshair = nil
+        scene.chip = nil
+        view.scene = scene
+
+        let pad = DesignTokens.Metrics.screenshotPadding
+        let r = view.bounds.intersection(view.areaLabelRect(area.rect)
+            .union(CGRect(x: area.rect.minX - view.display.frame.minX, y: area.rect.minY - view.display.frame.minY,
+                          width: area.rect.size.width, height: area.rect.size.height))
+            .insetBy(dx: -pad, dy: -pad).integral)
+        let picture = view.export(region: r)
+
+        view.distance = distance; view.toast = toast; view.loupe = loupe; view.crosshair = crosshair
+        render()
+
+        guard let picture, let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
+            showToast("Couldn't make the picture")
+            return
+        }
+        if save {
+            let folder = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+            let url = folder.appendingPathComponent("PixelMe \(f.string(from: Date())).png")
+            do {
+                try png.write(to: url)
+                showToast("Saved to Desktop")
+                DiagnosticsLog.write("screenshot saved: \(url.lastPathComponent) \(picture.width)×\(picture.height) px")
+            } catch {
+                showToast("Couldn't save: \(error.localizedDescription)")
+            }
+        } else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setData(png, forType: .png)
+            showToast("Picture copied")
+        }
     }
 
     // MARK: render: model → each display's view
@@ -218,8 +279,11 @@ final class OverlayCoordinator {
             let view = panel.overlayView
             let here = cursor.map(frame.display.contains) ?? false
 
+            // crosshair replaces the live distance while ⇧ is held
+            view.crosshair = here && model.crosshair ? cursor : nil
+
             // live distance
-            if here, let r = model.distance {
+            if here, !model.crosshair, let r = model.distance {
                 view.distance = .init(result: r, appearance: look(near: r.cursor, w: r.width, h: r.height, in: frame))
                 if !panel.isKeyWindow { panel.makeKey() }
                 announce(spoken(r))

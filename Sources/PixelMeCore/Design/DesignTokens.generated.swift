@@ -87,6 +87,7 @@ public enum DesignTokens {
         public static let loupeZoom: Double = 8
         public static let loupeOffset: Double = 24
         public static let loupeRingWidth: Double = 2
+        public static let screenshotPadding: Double = 8
     }
 
     public enum Radius {

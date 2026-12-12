@@ -256,6 +256,59 @@ final class OverlayModelTests: XCTestCase {
         XCTAssertEqual(m.apply(.toleranceDown, pixels: pixels), [.toleranceChanged(.medium), .toast("Tolerance: medium")])
     }
 
+    func testDraggingAGuideMovesItAndSnaps() throws {
+        var m = OverlayModel()
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.press(pt(85, 5), raw: false), pixels: pixels)          // free guide at x 85
+        m.apply(.guideTool, pixels: pixels)                             // back to measuring
+        m.apply(.press(pt(86, 20), raw: false), pixels: pixels)         // grab it
+        XCTAssertNotNil(m.guideDrag)
+        m.apply(.drag(pt(63, 20), raw: false), pixels: pixels)          // near the rectangle's right edge
+        XCTAssertEqual(m.guidePreview?.kind, .edge, "the loupe follows the drag")
+        m.apply(.release(pt(63, 20), raw: false), pixels: pixels)
+        XCTAssertEqual(m.guides.map(\.position), [60])
+        XCTAssertNil(m.guideDrag)
+        XCTAssertTrue(m.areas.isEmpty, "moving a guide doesn't draw an area")
+    }
+
+    func testEscapeDuringAGuideDragPutsItBack() {
+        var m = OverlayModel()
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.press(pt(85, 5), raw: false), pixels: pixels)
+        m.apply(.press(pt(85, 20), raw: false), pixels: pixels)
+        m.apply(.drag(pt(40, 20), raw: false), pixels: pixels)
+        XCTAssertEqual(m.apply(.escape, pixels: pixels), [])
+        XCTAssertEqual(m.guides.map(\.position), [85])
+    }
+
+    func testArrowKeysNudgeTheSelection() {
+        var m = OverlayModel()
+        drawArea(&m, from: pt(8, 3), to: pt(80, 55))
+        m.apply(.nudge(dx: 1, dy: -10), pixels: pixels)
+        XCTAssertEqual(m.areas.first?.rect.origin, pt(21, 0))
+        m.apply(.guideTool, pixels: pixels)
+        m.apply(.press(pt(85, 5), raw: false), pixels: pixels)
+        m.apply(.nudge(dx: -10, dy: 0), pixels: pixels)
+        m.apply(.nudge(dx: 0, dy: 1), pixels: pixels)                   // vertical guide ignores up/down
+        XCTAssertEqual(m.guides.first?.position, 75)
+    }
+
+    func testScreenshotNeedsASelectedArea() {
+        var m = OverlayModel()
+        XCTAssertEqual(m.apply(.screenshot(save: false), pixels: pixels), [.toast("Select an area first")])
+        drawArea(&m, from: pt(8, 3), to: pt(80, 55))
+        let id = m.areas[0].id
+        XCTAssertEqual(m.apply(.screenshot(save: true), pixels: pixels), [.screenshot(areaID: id, save: true)])
+    }
+
+    func testCrosshairFollowsShift() {
+        var m = OverlayModel()
+        m.apply(.crosshair(true), pixels: pixels)
+        XCTAssertTrue(m.crosshair)
+        m.apply(.crosshair(false), pixels: pixels)
+        XCTAssertFalse(m.crosshair)
+    }
+
     func testFormatting() {
         XCTAssertEqual(MeasureFormat.points(128), "128")
         XCTAssertEqual(MeasureFormat.points(128.5), "128.5")

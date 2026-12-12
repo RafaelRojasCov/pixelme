@@ -12,7 +12,8 @@ import KeyboardShortcuts
 
 enum KeyCode {
     static let escape: UInt16 = 53, c: UInt16 = 8, delete: UInt16 = 51, forwardDelete: UInt16 = 117
-    static let h: UInt16 = 4, v: UInt16 = 9, g: UInt16 = 5, tab: UInt16 = 48
+    static let h: UInt16 = 4, v: UInt16 = 9, g: UInt16 = 5, s: UInt16 = 1, tab: UInt16 = 48
+    static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
     static let toleranceDown: UInt16 = 33, toleranceUp: UInt16 = 30   // [ and ] on a US keyboard
 }
 
@@ -52,11 +53,20 @@ enum ShortcutCatalog {
                 Shortcut(action: "Select an area or guide", keys: ["Click"]),
                 Shortcut(action: "Copy the selected area's size", keys: ["⌘C"]),
                 Shortcut(action: "Delete the selected item", keys: ["⌫"]),
+                Shortcut(action: "Move the selected area or guide by 1 pt (⇧ for 10 pt)", keys: ["← → ↑ ↓"]),
             ]),
             ShortcutGroup(title: "Guides", items: [
                 Shortcut(action: "Guide tool on or off", keys: [k(KeyCode.g, "G")]),
                 Shortcut(action: "Switch between vertical and horizontal", keys: ["Tab"]),
                 Shortcut(action: "Place a guide (the loupe shows exactly where)", keys: ["Click"]),
+                Shortcut(action: "Move a guide; it snaps to the nearest edge", keys: ["Drag it"]),
+            ]),
+            ShortcutGroup(title: "Crosshair", items: [
+                Shortcut(action: "Lines across the whole screen to check alignment", keys: ["Hold ⇧"]),
+            ]),
+            ShortcutGroup(title: "Screenshots", items: [
+                Shortcut(action: "Copy a picture of the selected area with its measurements", keys: [k(KeyCode.c, "C")]),
+                Shortcut(action: "Save that picture to the Desktop", keys: [k(KeyCode.s, "S")]),
             ]),
             ShortcutGroup(title: "Clear and close", items: [
                 Shortcut(action: "Clear everything measured", keys: ["⌘⌫"]),

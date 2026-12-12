@@ -65,6 +65,12 @@ public enum OverlayInput: Sendable {
     case copy, delete, clearAll, escape
     case guideTool, toggleGuideAxis
     case toleranceUp, toleranceDown
+    /// Arrow keys: move the selected guide or area (points).
+    case nudge(dx: Double, dy: Double)
+    /// Hold ⇧: full-screen crosshair through the cursor.
+    case crosshair(Bool)
+    /// C copies, S saves a picture of the selected area with its measurements.
+    case screenshot(save: Bool)
 }
 
 public enum OverlayEffect: Equatable, Sendable {
@@ -72,6 +78,14 @@ public enum OverlayEffect: Equatable, Sendable {
     case copy(String)
     case toast(String)
     case toleranceChanged(Tolerance)
+    case screenshot(areaID: UUID, save: Bool)
+}
+
+/// A placed guide being dragged to a new position.
+public struct GuideDrag: Equatable, Sendable {
+    public var id: UUID
+    /// Where it was before the drag, for Esc.
+    public var original: Double
 }
 
 /// Reads the captured frame of whichever display a point is on.
@@ -84,6 +98,9 @@ public struct OverlayModel: Equatable, Sendable {
     public var selection: UUID?
     public var mode: OverlayMode = .measure
     public var drag: AreaDrag?
+    public var guideDrag: GuideDrag?
+    /// ⇧ held: crosshair lines through the cursor.
+    public var crosshair = false
     public var cursor: LogicalPoint?
     /// Live distance under the cursor (measure mode, not dragging).
     public var distance: DistanceResult?
@@ -112,6 +129,14 @@ public struct OverlayModel: Equatable, Sendable {
 
         case .press(let p, let raw):
             cursor = p
+            // Grabbing a placed guide moves it, in any tool.
+            if let g = guideHit(at: p) {
+                selection = g.id
+                guideDrag = GuideDrag(id: g.id, original: g.position)
+                distance = nil
+                guidePreview = nil
+                return []
+            }
             if case .guide = mode {
                 refresh(pixels) // place the guide where the click is, not where the last move was
             }
@@ -128,6 +153,10 @@ public struct OverlayModel: Equatable, Sendable {
 
         case .drag(let p, let raw):
             cursor = p
+            if let gd = guideDrag {
+                moveGuide(gd.id, to: p, pixels: pixels)
+                return []
+            }
             guard var d = drag else { return [] }
             d.current = p
             d.raw = d.raw || raw
@@ -136,6 +165,12 @@ public struct OverlayModel: Equatable, Sendable {
 
         case .release(let p, let raw):
             cursor = p
+            if let gd = guideDrag {
+                moveGuide(gd.id, to: p, pixels: pixels)
+                guideDrag = nil
+                refresh(pixels)
+                return []
+            }
             guard var d = drag else { refresh(pixels); return [] }
             d.current = p
             d.raw = d.raw || raw
@@ -188,6 +223,12 @@ public struct OverlayModel: Equatable, Sendable {
 
         case .escape:
             // Layered: drag → guide tool → selection → close.
+            if let gd = guideDrag {
+                if let i = guides.firstIndex(where: { $0.id == gd.id }) { guides[i].position = gd.original }
+                guideDrag = nil
+                refresh(pixels)
+                return []
+            }
             if drag != nil {
                 drag = nil
                 refresh(pixels)
@@ -215,6 +256,26 @@ public struct OverlayModel: Equatable, Sendable {
             refresh(pixels)
             return []
 
+        case .nudge(let dx, let dy):
+            guard let id = selection else { return [] }
+            if let i = guides.firstIndex(where: { $0.id == id }) {
+                guides[i].position += guides[i].axis == .vertical ? dx : dy
+            } else if let i = areas.firstIndex(where: { $0.id == id }) {
+                areas[i].rect.origin.x += dx
+                areas[i].rect.origin.y += dy
+            }
+            return []
+
+        case .crosshair(let on):
+            crosshair = on
+            return []
+
+        case .screenshot(let save):
+            guard let id = selection, areas.contains(where: { $0.id == id }) else {
+                return [.toast("Select an area first")]
+            }
+            return [.screenshot(areaID: id, save: save)]
+
         case .toleranceUp, .toleranceDown:
             let t = input == .toleranceUp ? tolerance.raised : tolerance.lowered
             guard t != tolerance else { return [.toast("Tolerance: \(t.label)")] }
@@ -239,6 +300,22 @@ public struct OverlayModel: Equatable, Sendable {
             guidePreview = GuideSnapper.snap(axis: axis, cursor: p, buffer: buffer, edges: edges,
                                              areas: areas, guides: guides)
         }
+    }
+
+    /// The guide under a press (within 4 pt), last placed first.
+    private func guideHit(at p: LogicalPoint) -> MeasureGuide? {
+        guides.last { abs(($0.axis == .vertical ? p.x : p.y) - $0.position) <= 4 }
+    }
+
+    /// Put a dragged guide where it would snap near `p`, and show that in the loupe.
+    private mutating func moveGuide(_ id: UUID, to p: LogicalPoint, pixels: PixelLookup) {
+        guard let i = guides.firstIndex(where: { $0.id == id }), let buffer = pixels(p) else { return }
+        let others = guides.filter { $0.id != id }
+        let edges = EdgeScanner.distances(at: p, in: buffer, tolerance: tolerance)
+        let r = GuideSnapper.snap(axis: guides[i].axis, cursor: p, buffer: buffer, edges: edges, areas: areas, guides: others)
+        guides[i].position = r.position
+        guides[i].displayID = r.displayID
+        guidePreview = r
     }
 
     /// Topmost item under a click: areas (last drawn first), then guides within 4 pt.

@@ -101,6 +101,8 @@ final class OverlayView: NSView {
     var distance: Distance? { didSet { if distance != oldValue { invalidateLive() } } }
     var toast: Toast? { didSet { if toast != oldValue { invalidateLive() } } }
     var loupe: Loupe? { didSet { if loupe != oldValue { invalidateLive() } } }
+    /// ⇧ held: crosshair through this point (global).
+    var crosshair: LogicalPoint? { didSet { if crosshair != oldValue { invalidateLive() } } }
     /// This display's captured colour frame, for the loupe. Dropped with the panel.
     var image: CGImage?
     var scene = Scene() { didSet { if scene != oldValue { invalidate(from: oldValue, to: scene) } } }
@@ -155,6 +157,12 @@ final class OverlayView: NSView {
             let c = local(t.at)
             dirty.append(NSRect(x: c.x - 200, y: c.y - 40, width: 400, height: 80))
         }
+        if let p = crosshair {
+            let c = local(p)
+            dirty.append(NSRect(x: 0, y: c.y - 8, width: bounds.width, height: 16))
+            dirty.append(NSRect(x: c.x - 8, y: 0, width: 16, height: bounds.height))
+            dirty.append(NSRect(x: c.x - 200, y: c.y - 60, width: 400, height: 120))
+        }
         if let l = loupe {
             // the loupe, the label under it, and the guide preview strip it follows
             dirty.append(loupeRect(cursor: local(l.cursor), bounds: bounds).insetBy(dx: -40, dy: -40))
@@ -188,6 +196,36 @@ final class OverlayView: NSView {
         }
         // Small scenes: redraw every box of both. Cheap next to a full-panel redraw.
         for r in boxes(old) + boxes(new) { setNeedsDisplay(r.intersection(bounds)) }
+    }
+
+    /// Where an area's size label goes: centred under it, or above it near the bottom edge.
+    func areaLabelRect(_ a: LogicalRect) -> CGRect {
+        let r = local(a)
+        let s = labelSize(runs: labelRuns(a.size.width, a.size.height))
+        var y = r.maxY + 8
+        if y + s.height > bounds.maxY - DesignTokens.Metrics.edgeMargin { y = r.minY - 8 - s.height }
+        return CGRect(x: r.midX - s.width / 2, y: y, width: s.width, height: s.height)
+    }
+
+    /// A picture of `region` (view points): the captured pixels with everything
+    /// drawn on top, at the display's full resolution. Live parts (cursor
+    /// label, loupe, toast, crosshair) should be cleared by the caller first.
+    func export(region: NSRect) -> CGImage? {
+        guard let image else { return nil }
+        let s = Double(image.width) / bounds.width
+        let px = CGRect(x: region.minX * s, y: region.minY * s, width: region.width * s, height: region.height * s)
+            .integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !px.isEmpty, let crop = image.cropping(to: px),
+              let rep = bitmapImageRepForCachingDisplay(in: region) else { return nil }
+        cacheDisplay(in: region, to: rep)
+        guard let ctx = CGContext(data: nil, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let full = CGRect(x: 0, y: 0, width: crop.width, height: crop.height)
+        ctx.interpolationQuality = .high
+        ctx.draw(crop, in: full)
+        if let drawn = rep.cgImage { ctx.draw(drawn, in: full) }
+        return ctx.makeImage()
     }
 
     // MARK: drawing (order: fills → guides → lines → handles → labels → toast/chips)
@@ -227,6 +265,9 @@ final class OverlayView: NSView {
             drawMeasuringLine(in: ctx, from: CGPoint(x: c.x, y: top), to: CGPoint(x: c.x, y: bottom),
                               style: style, capStart: r.hitTop, capEnd: r.hitBottom)
         }
+        if let p = crosshair {
+            drawCrosshair(in: ctx, at: local(p), bounds: bounds, style: style)
+        }
         // handles
         for a in scene.areas where a.state == .selected {
             drawHandles(in: ctx, rect: local(a.rect), style: style)
@@ -246,13 +287,16 @@ final class OverlayView: NSView {
         }
         for a in scene.areas {
             guard let appearance = a.label else { continue }
-            let r = local(a.rect)
             let runs = labelRuns(a.rect.size.width, a.rect.size.height)
-            let h = labelSize(runs: runs).height
-            var y = r.maxY + 8 + h / 2
-            if y + h / 2 > bounds.maxY - DesignTokens.Metrics.edgeMargin { y = r.minY - 8 - h / 2 }
-            drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: r.midX, y: y), appearance: appearance,
+            let lr = areaLabelRect(a.rect)
+            drawLabel(in: ctx, runs: runs, centeredAt: CGPoint(x: lr.midX, y: lr.midY), appearance: appearance,
                       style: style, selected: a.state == .selected)
+        }
+        if let p = crosshair {
+            let l = display.local(p)
+            let runs = [LabelRun("x ", .muted), LabelRun(format(l.x), .primary),
+                        LabelRun("  y ", .muted), LabelRun(format(l.y), .primary)]
+            drawCursorLabel(in: ctx, runs: runs, cursor: local(p), bounds: bounds, appearance: .dark, style: style)
         }
         if let d = distance {
             drawCursorLabel(in: ctx, runs: labelRuns(d.result.width, d.result.height), cursor: local(d.result.cursor),
