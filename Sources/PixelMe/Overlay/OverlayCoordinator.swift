@@ -459,14 +459,15 @@ final class OverlayCoordinator {
             if optionHeld, let sel = model.selection, let a = model.areas.first(where: { $0.id == sel && $0.displayID == id }) {
                 scene.shot = .init(rect: a.rect, padding: shotPadding)
             }
-            // Loupe while placing a guide, centred on where the guide would land.
+            // The loupe is centred on the pixel under the pointer's tip; the guide or
+            // crosshair lines are drawn where they land, so a snap shows as the line
+            // jumping to the edge next to the pointer, not as the view shifting.
             if here, let p = model.guidePreview, let c = cursor {
-                let focus = p.axis == .vertical ? LogicalPoint(x: p.position, y: c.y) : LogicalPoint(x: c.x, y: p.position)
-                view.loupe = .init(cursor: c, focus: focus, lines: [.init(axis: p.axis, position: p.position)],
+                view.loupe = .init(cursor: c, focus: c, lines: [.init(axis: p.axis, position: p.position)],
                                    snapped: p.kind != .free,
                                    x: p.axis == .vertical ? p.position : nil, y: p.axis == .horizontal ? p.position : nil)
             } else if here, let ch = model.crosshairAt, let c = cursor {
-                view.loupe = .init(cursor: c, focus: ch.point,
+                view.loupe = .init(cursor: c, focus: c,
                                    lines: [.init(axis: .vertical, position: ch.x.position),
                                            .init(axis: .horizontal, position: ch.y.position)],
                                    snapped: ch.snapped, x: ch.x.position, y: ch.y.position)
